@@ -1,5 +1,7 @@
 # AI 앤드류
 
+한국어 | [English](README.en.md)
+
 내 안드로이드 휴대폰에서 쓰는 생활 비서. 모델은 클라우드가 아니라 **집에 있는 맥**에서 돈다.
 휴대폰 앱이 Tailscale로 맥의 `llama-server`(Ternary Bonsai 2.5 27B)를 부르고, 도구 실행과 승인은 전부 앱 안에서 한다.
 
@@ -9,6 +11,19 @@
 android/ 앱 ──Tailscale──▶ mac/ llama-server (OpenAI 호환 API)
  └ 대화 화면, 에이전트 루프, 승인 게이트, 도구, 카드
 ```
+
+<p>
+<img src="docs/screens/home.png" width="250" alt="첫 화면">
+<img src="docs/screens/guide.png" width="250" alt="이렇게 써 보세요">
+<img src="docs/screens/approval.png" width="250" alt="문자 승인 카드">
+</p>
+<p>
+<img src="docs/screens/photo.png" width="250" alt="사진 번역">
+<img src="docs/screens/health.png" width="250" alt="건강 카드">
+<img src="docs/screens/offline.png" width="250" alt="맥에 닿지 않을 때">
+</p>
+
+첫 화면, 사용 예시, 문자 승인 카드(끝까지 밀어야 보낸다), 사진 번역, 건강 카드, 맥에 닿지 않을 때. 화면의 일정과 기록은 모두 디버그 빌드의 가짜 예시다.
 
 ## 할 수 있는 일
 

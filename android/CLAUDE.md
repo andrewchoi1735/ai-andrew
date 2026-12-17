@@ -16,6 +16,7 @@ ASK="$(cut -f1 app/src/test/general.tsv | paste -sd'|' -)" LIVE=1 FRESH=1 REAL_S
 TOOLS=1 LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveTest*' -i --rerun   # 도구 고르기 채점: tools.tsv 질문마다 새 대화로, 부른 도구가 둘째 칸과 같은지, 셋째 칸의 입력 확인(도구.칸=값·~값·!~값)이 맞는지, 입력 오류 수와 질문당 시간 (MIN=숫자면 도구를 그보다 적게 맞을 때 실패). 프롬프트·도구 설명을 바꾸면 돌린다. 모델 답이 매번 달라 세 번 돌려 본다. DUMP=파일이면 시스템 프롬프트와 도구 정의를 JSON으로 적는다
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 sh keys.sh                                  # 열쇠를 휴대폰에 넣는다 (처음 깔 때, 앱을 지웠다 다시 깔았을 때)
+adb shell am start -n me.andrew.assistant/.MainActivity --ez demoHome true   # 디버그 빌드의 화면 확인용 예시: demoHome은 가짜 일정의 첫 화면, demo는 예시 대화(files/photos/demo.jpg가 있으면 메뉴판 사진), offline을 더하면 맥에 닿지 않는 화면. 실제 데이터를 읽지 않아 README 사진(docs/screens)을 찍을 때 쓴다. 휴대폰의 앱을 두고 따로 깔려면 applicationIdSuffix를 잠깐 붙인다
 ```
 
 열쇠는 APK에 넣지 않는다. `sh keys.sh`가 맥의 `~/.config/bonsai/api-key`와 `naver`(첫 줄 Client ID, 둘째 줄 Secret)를 표준 입력으로 앱의 `files/keys.in`에 넣고, 앱은 화면에 올 때(`onResume`) `Keys.load`가 Keystore AES-GCM으로 암호화해 `files/keys.bin`에 두고 평문을 지운다. 앱을 지우면 다시 돌린다. 모델 열쇠가 없으면 보내기 전에 안내하고(휴대폰에서 바로 하는 말은 한다), 네이버 열쇠가 없으면 검색 도구만 "열쇠가 없다"고 답한다. 보안 전체는 루트의 SECURITY.md.

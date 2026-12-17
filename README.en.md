@@ -1,0 +1,73 @@
+# AI Andrew
+
+[한국어](README.md) | English
+
+A personal life assistant for my Android phone. The model does not run in the cloud — it runs on **a Mac at home**.
+The phone app calls `llama-server` (Ternary Bonsai 2.5 27B) on the Mac over Tailscale. Tool execution and approvals all happen inside the app.
+
+This is a personal project built for my own use, not a service. You are welcome to build it for your own devices.
+The app, prompts and docs are in Korean.
+
+```
+android/ app ──Tailscale──▶ mac/ llama-server (OpenAI-compatible API)
+ └ chat screen, agent loop, approval gate, tools, cards
+```
+
+<p>
+<img src="docs/screens/home.png" width="250" alt="Home">
+<img src="docs/screens/guide.png" width="250" alt="Usage examples">
+<img src="docs/screens/approval.png" width="250" alt="SMS approval card">
+</p>
+<p>
+<img src="docs/screens/photo.png" width="250" alt="Photo translation">
+<img src="docs/screens/health.png" width="250" alt="Health card">
+<img src="docs/screens/offline.png" width="250" alt="When the Mac is unreachable">
+</p>
+
+Home, usage examples, the SMS approval card (slide to the end to send), photo translation, the health card, and the sleepy mascot when the Mac is unreachable. All events and records shown are fake demo data from the debug build.
+
+## What it can do
+
+- View, add, edit and delete calendar events (with undo)
+- Alarms and timers (handed to the phone's Clock app)
+- Contacts, recent calls, reading SMS · sending SMS and placing calls (only after you slide an approval card all the way)
+- Steps, sleep and heart rate (Health Connect)
+- Weather, date math, translation, Naver search
+- Directions (address, distance and map-app buttons), taxi (opens Kakao T with the destination filled in — you press call yourself)
+- Ask about a photo: transcribe and translate text, identify things, wedding invitation → calendar event
+- Morning briefing notification and a home-screen widget
+- Even when the Mac is unreachable, timers, alarms and today's remaining events work right on the phone
+
+Other apps are only opened through links. The assistant never reads or taps another app's screen.
+
+## Principles
+
+- **Approval.** Anything that leaves the phone (SMS, calls) needs you to slide the card to the end. Nothing that spends money.
+- **Data stays on the phone.** Chats, calendar, messages and health records are never stored on the Mac. Only coordinates rounded to one decimal go out for weather, and only the query goes out for search.
+- **Don't trust the model.** The app validates every tool input and does the date and count math itself.
+
+Policies: [GOAL.md](GOAL.md) · Security: [SECURITY.md](SECURITY.md) · App ↔ Mac contract: [CLAUDE.md](CLAUDE.md) (Korean)
+
+## Setup
+
+You need: an Apple Silicon Mac (16 GB RAM or more), an Android 14+ phone, and the same Tailscale account on both.
+
+1. Model server on the Mac: [docs/model-setup.md](docs/model-setup.md) (`brew install llama.cpp`, `mac/serve.sh`). For a second Mac: [docs/second-mac.md](docs/second-mac.md).
+2. Config files on the Mac you build on (kept outside the repo):
+   - `~/.config/bonsai/servers`: server addresses, one per line (`http://<your Mac's Tailscale name>:8080`)
+   - `~/.config/bonsai/api-key`: the server key (any long random string)
+   - `~/.config/bonsai/naver` (optional): Naver Search API Client ID and Secret, two lines
+3. Build and install:
+   ```bash
+   cd android
+   ./gradlew assembleDebug
+   adb install -r app/build/outputs/apk/debug/app-debug.apk
+   sh keys.sh    # puts the keys on the phone (they are never in the APK)
+   ```
+4. Because the app is installed outside the Play Store, you must turn on "Allow restricted settings" once in the phone's settings before it can get call-log and SMS permissions.
+
+Tests: `cd android && ./gradlew testDebugUnitTest`
+
+## License
+
+[MIT](LICENSE)

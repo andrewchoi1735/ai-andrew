@@ -412,6 +412,10 @@ class MainActivity : ComponentActivity() {
         Keys.load(filesDir) // 앱이 켜진 채로 keys.sh를 돌려도 돌아오면 바로 쓴다
     }
 
+    /** 화면 확인용 예시(디버그 빌드만): `--ez demo true`는 예시 대화, `--ez demoHome true`는 가짜 일정의 첫 화면. 실제 데이터를 읽지 않고, `--ez offline true`가 아니면 맥과 연결된 것처럼 보인다. */
+    private val demoing get() = BuildConfig.DEBUG && (intent.getBooleanExtra("demo", false) || intent.getBooleanExtra("demoHome", false))
+    private val demoHome get() = demoing && intent.getBooleanExtra("demoHome", false)
+
     /** 디버그 빌드의 예시 대화를 다시 열라는 요청 수 (onNewIntent). */
     private var demoAsks by mutableIntStateOf(0)
 
@@ -419,7 +423,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra("listen", false)) listen()
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("demo", false)) demoAsks++
+        if (demoing) demoAsks++
     }
 
     @Composable
@@ -624,7 +628,7 @@ class MainActivity : ComponentActivity() {
                         server = up
                         launch { runCatching { agent.fit(llm!!.context()); agent.warm() } }
                     }
-                    online = up != null
+                    online = up != null || (demoing && !intent.getBooleanExtra("offline", false))
                     delay(if (online == true) 60_000L else 15_000L)
                 }
             }
@@ -639,20 +643,18 @@ class MainActivity : ComponentActivity() {
             if (growing > 0) list.scrollBy(10_000f)
         }
         // 첫 화면의 요약: 지금부터 내일 끝까지 읽어 앱이 직접 카드로 만든다. 모델을 부르지 않아 바로 뜬다.
-        LaunchedEffect(items.isEmpty() && status == null) {
-            if (items.isNotEmpty() || status != null) return@LaunchedEffect
+        LaunchedEffect(items.isEmpty() && status == null, demoAsks) {
+            if (items.isNotEmpty() || status != null || (demoing && !demoHome)) return@LaunchedEffect
             val now = LocalDateTime.now()
-            val read = runCatching { brief(phone.events(now, now.toLocalDate().plusDays(2).atStartOfDay()), now) }
+            val read = runCatching { brief(if (demoHome) demoEvents(now) else phone.events(now, now.toLocalDate().plusDays(2).atStartOfDay()), now) }
             today = read.getOrNull()?.let { surface("ScheduleCard", it) }
             free = read.isSuccess && today == null
         }
-        // 화면 확인용 예시 대화. 디버그 빌드에서만: adb shell am start -n me.andrew.assistant/.MainActivity --ez demo true
-        // 앱이 떠 있을 때 다시 보내도 된다.
+        // 화면 확인용 예시 ([demoing]). 앱이 떠 있을 때 다시 보내도 된다: adb shell am start -n me.andrew.assistant/.MainActivity --ez demo true
         LaunchedEffect(demoAsks) {
-            if (BuildConfig.DEBUG && intent.getBooleanExtra("demo", false)) {
-                items.clear()
-                demo().forEach { item -> add { item(it) } }
-            }
+            if (!demoing) return@LaunchedEffect
+            items.clear()
+            if (!demoHome) demo(File(filesDir, "photos/demo.jpg").path).forEach { item -> add { item(it) } }
         }
 
         Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding().imePadding()) {
@@ -1253,7 +1255,18 @@ private fun Mic(color: Color) = Canvas(Modifier.size(20.dp)) {
 }
 
 /** 화면 확인용 예시 대화. 모델과 휴대폰을 부르지 않는다. */
-private fun demo(): List<(Int) -> Item> {
+/** 첫 화면 예시의 가짜 일정: 오늘 남은 둘과 내일 하나. */
+private fun demoEvents(now: LocalDateTime): List<Event> {
+    val hour = now.withMinute(0).withSecond(0).withNano(0)
+    return listOf(
+        Event("팀 점심", hour.plusHours(1), hour.plusHours(2), "회사 앞 국숫집", false),
+        Event("필라테스", hour.plusHours(6), hour.plusHours(7), "역삼 스튜디오", false),
+        Event("치과 정기검진", now.toLocalDate().plusDays(1).atTime(10, 30), now.toLocalDate().plusDays(1).atTime(11, 0), "서초 연세치과", false),
+    )
+}
+
+/** 예시 대화. [shot]은 adb로 넣어 둔 예시 메뉴판 사진 (없으면 사진 없이). */
+private fun demo(shot: String): List<(Int) -> Item> {
     val today = java.time.LocalDate.now()
     fun slot(day: java.time.LocalDate, start: String, end: String, title: String, place: String) =
         JSONObject().put("day", day.toString()).put("start", start).put("end", end).put("title", title).put("place", place)
@@ -1274,7 +1287,6 @@ private fun demo(): List<(Int) -> Item> {
         )
     }
     val ends = System.currentTimeMillis() + 180_000
-    val shot = "/data/user/0/me.andrew.assistant/files/photos/demo.jpg" // adb로 넣어 둔 예시 사진
     return listOf(
         { Item.Said(it, mine = true, text = "'내일 오후 3시에 강남역 2번 출구에서 만나요'를 일본어로 번역해 줘") },
         { Item.Card(it, surface("TranslateCard", translationCard("ko", "ja", listOf("내일 오후 3시에 강남역 2번 출구에서 만나요" to "明日15時に江南駅2番出口で会いましょう")))) },
@@ -1286,10 +1298,10 @@ private fun demo(): List<(Int) -> Item> {
                 "Beef Noodle Soup ........ 12.00" to "소고기 국수 12.00", "Free refill until 3 PM" to "오후 3시까지 무료 리필",
             ), shot)))
         },
-        { Item.Said(it, mine = true, text = "이 꽃 이름이 뭐야?", photo = shot.takeIf { File(it).exists() }) },
+        { Item.Said(it, mine = true, text = "이 꽃 이름이 뭐야?") },
         {
             Item.Card(it, surface("DetailCard", detail("photo", "사진 속", "수국", listOf("둥글게 모인 작은 꽃송이", "푸른빛이 도는 보라색", "넓고 톱니 있는 잎")) {
-                put("confidence", "보통").put("photo", shot)
+                put("confidence", "보통")
             }))
         },
         { Item.Said(it, mine = false, text = "수국으로 보여요. 흙의 산도에 따라 꽃 색이 바뀌는 꽃이에요.") },
