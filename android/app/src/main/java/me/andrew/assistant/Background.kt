@@ -12,6 +12,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,10 +130,12 @@ class Widget : AppWidgetProvider() {
             val steps = runCatching { phone.health(now.toLocalDate()).steps }.getOrNull()
             val (headline, sub) = if (events == null) "캘린더를 볼 수 없어요" to "앱을 열어 권한을 허용해 주세요" else glance(events, now)
             val views = RemoteViews(context.packageName, R.layout.widget).apply {
-                setTextViewText(R.id.date, now.format(DateTimeFormatter.ofPattern("MM.dd EEE · HH:mm", Locale.ENGLISH)).uppercase())
+                // 시각은 넣지 않는다: 30분마다 새로 그려 늘 늦은 시각이 보인다
+                setTextViewText(R.id.date, now.format(DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)))
                 setTextViewText(R.id.headline, headline)
                 setTextViewText(R.id.sub, sub)
-                setTextViewText(R.id.steps, steps?.let { "%,d".format(it) } ?: "—")
+                if (steps != null && steps >= 0) setTextViewText(R.id.steps, "%,d걸음".format(steps))
+                setViewVisibility(R.id.steps, if (steps != null && steps >= 0) View.VISIBLE else View.GONE)
                 setOnClickPendingIntent(R.id.body, openApp(context, listen = false))
                 setOnClickPendingIntent(R.id.mic, openApp(context, listen = true))
             }

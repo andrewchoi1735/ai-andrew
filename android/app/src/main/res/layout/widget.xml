@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 홈 화면 위젯 (RemoteViews). 글은 Background.kt의 Widget.refresh가 채운다. -->
+<!-- 홈 화면 위젯 (RemoteViews). 글은 Background.kt의 Widget.refresh가 채운다. 앱처럼 밝은 민트, 고정폭·영문 글씨 없이 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/body"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingStart="16dp"
+    android:paddingTop="14dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -14,32 +17,35 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <ImageView
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_pet" />
+
         <TextView
             android:id="@+id/date"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:fontFamily="monospace"
-            android:letterSpacing="0.12"
-            android:text="AI ANDREW"
+            android:maxLines="1"
+            android:text="오늘"
             android:textColor="#FF1F7F5C"
-            android:textSize="11sp" />
+            android:textSize="13sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/steps"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:text="—"
+            android:background="@drawable/widget_chip"
+            android:paddingStart="10dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp"
+            android:text="걸음"
             android:textColor="#FF1C2520"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text=" 걸음"
-            android:textColor="#FF5B6660"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -67,6 +73,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
             android:maxLines="1"
             android:textColor="#FF5B6660"
             android:textSize="13sp" />
@@ -77,7 +84,7 @@
             android:layout_height="44dp"
             android:background="@drawable/widget_mic_bg"
             android:contentDescription="말로 묻기"
-            android:padding="10dp"
+            android:padding="11dp"
             android:src="@drawable/ic_mic" />
     </LinearLayout>
 </LinearLayout>

@@ -511,6 +511,14 @@ class MainActivity : ComponentActivity() {
             file = f ?: fresh()
             browsing = false
         }
+        // 맨 위 화면에서는 뒤로 가기를 2초 안에 두 번 눌러야 닫힌다 (잘못 눌러 대화를 떠나지 않게).
+        // 먼저 등록해 우선순위가 가장 낮다: 대화 목록·사용 예시가 열려 있으면 그쪽이 먼저 받는다.
+        var backAt by remember { mutableStateOf(0L) }
+        BackHandler {
+            val t = android.os.SystemClock.uptimeMillis()
+            if (t - backAt < 2000) finish()
+            else { backAt = t; android.widget.Toast.makeText(this, "한 번 더 누르면 닫혀요", android.widget.Toast.LENGTH_SHORT).show() }
+        }
         BackHandler(enabled = browsing) { browsing = false }
 
         fun send(said: String) {
