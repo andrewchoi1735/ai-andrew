@@ -1,0 +1,57 @@
+# AI 앤드류
+
+내 안드로이드 휴대폰에서 쓰는 생활 비서. 모델은 클라우드가 아니라 **집에 있는 맥**에서 돈다.
+휴대폰 앱이 Tailscale로 맥의 `llama-server`(Ternary Bonsai 2.5 27B)를 부르고, 도구 실행과 승인은 전부 앱 안에서 한다.
+
+혼자 쓰려고 만든 개인 프로젝트다. 서비스로 배포하지 않는다. 자기 기기에서 빌드해 써 보는 것은 환영한다.
+
+```
+android/ 앱 ──Tailscale──▶ mac/ llama-server (OpenAI 호환 API)
+ └ 대화 화면, 에이전트 루프, 승인 게이트, 도구, 카드
+```
+
+## 할 수 있는 일
+
+- 일정 보기·넣기·고치기·지우기 (되돌리기 있음)
+- 알람·타이머 (휴대폰 시계 앱에 맡김)
+- 연락처, 최근 통화, 문자 읽기 · 문자 보내기·전화 걸기 (끝까지 밀어야 실행되는 승인 카드)
+- 걸음·수면·심박 (Health Connect)
+- 날씨, 날짜 계산, 번역, 네이버 검색
+- 길찾기 (주소·거리와 지도 앱 버튼), 택시 (카카오 T를 목적지를 넣은 채로 열기만, 호출은 직접)
+- 사진 보고 묻기: 글 옮기기·번역, 무엇인지, 청첩장 → 일정
+- 아침 브리핑 알림, 홈 화면 위젯
+- 맥에 닿지 않아도 타이머·알람·오늘 남은 일정은 휴대폰에서 바로
+
+다른 앱은 링크로 열기만 하고, 그 앱의 화면을 읽거나 대신 누르지 않는다.
+
+## 원칙
+
+- **승인.** 밖으로 나가는 일(문자, 전화)은 사용자가 카드를 끝까지 밀어야 한다. 돈이 나가는 일은 하지 않는다.
+- **데이터는 휴대폰에.** 대화·일정·문자·건강 기록을 맥에 저장하지 않는다. 날씨는 소수점 한 자리 좌표만, 검색은 검색어만 나간다.
+- **모델을 믿지 않는다.** 도구 입력은 앱이 검증하고, 날짜·개수 계산은 앱이 한다.
+
+자세한 정책은 [GOAL.md](GOAL.md), 보안은 [SECURITY.md](SECURITY.md), 앱과 맥의 계약은 [CLAUDE.md](CLAUDE.md).
+
+## 세우기
+
+필요한 것: Apple Silicon 맥(메모리 16GB 이상), 안드로이드 14 이상 휴대폰, 두 기기에 같은 Tailscale 계정.
+
+1. 맥에 모델 서버: [docs/model-setup.md](docs/model-setup.md) (`brew install llama.cpp`, `mac/serve.sh`). 맥을 하나 더 쓰려면 [docs/second-mac.md](docs/second-mac.md).
+2. 빌드하는 맥에 설정 파일 (저장소 밖):
+   - `~/.config/bonsai/servers`: 서버 주소, 한 줄에 하나 (`http://<맥의 Tailscale 이름>:8080`)
+   - `~/.config/bonsai/api-key`: 서버 열쇠 (아무 긴 무작위 문자열)
+   - `~/.config/bonsai/naver` (선택): 네이버 검색 API의 Client ID와 Secret, 두 줄
+3. 앱 빌드와 설치:
+   ```bash
+   cd android
+   ./gradlew assembleDebug
+   adb install -r app/build/outputs/apk/debug/app-debug.apk
+   sh keys.sh    # 열쇠를 휴대폰에 넣는다 (APK에는 넣지 않는다)
+   ```
+4. 통화 기록과 문자 권한은 스토어 밖 앱이라 휴대폰 설정에서 "제한된 설정 허용"을 한 번 켜야 받을 수 있다.
+
+테스트: `cd android && ./gradlew testDebugUnitTest`
+
+## 라이선스
+
+[MIT](LICENSE)

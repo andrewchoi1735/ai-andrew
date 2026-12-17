@@ -1,0 +1,8 @@
+.DS_Store
+.idea/
+*.iml
+*.apk
+.gradle/
+build/
+local.properties
+.claude/settings.local.json

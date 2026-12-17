@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 카메라 앱이 찍은 사진을 쓰는 곳. 보낼 때는 줄여서 files/photos로 옮긴다. -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

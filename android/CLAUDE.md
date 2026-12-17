@@ -1,0 +1,78 @@
+# android
+
+## Stack
+
+- Kotlin 2.3, Jetpack Compose (BOM 2026.11.01), Material 3. AGP 9.5(내장 Kotlin), Gradle 9.9.
+- compileSdk 37.1, targetSdk 37, minSdk 34 (Health Connect 플랫폼 API). 휴대폰은 Android 17.
+- 의존성은 `activity-compose`와 Compose뿐이다. HTTP는 `HttpURLConnection`, JSON은 안드로이드의 `org.json`. 새 의존성을 넣지 않는다.
+
+## Commands
+
+```bash
+./gradlew testDebugUnitTest                 # 단위 테스트
+LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveTest*' -i   # 맥의 실제 모델과 에이전트 루프 (맥에서 serve.sh가 돌아야 한다)
+ASK="$(cut -f1 app/src/test/general.tsv | paste -sd'|' -)" LIVE=1 FRESH=1 REAL_SEARCH=1 ./gradlew testDebugUnitTest --tests '*LiveTest*' -i --rerun   # 범용 질문 평가 세트 (둘째 칸이 기대 답, 채점은 사람이)
+./gradlew assembleDebug                     # app/build/outputs/apk/debug/app-debug.apk
+TOOLS=1 LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveTest*' -i --rerun   # 도구 고르기 채점: tools.tsv 질문마다 새 대화로, 부른 도구가 둘째 칸과 같은지, 셋째 칸의 입력 확인(도구.칸=값·~값·!~값)이 맞는지, 입력 오류 수와 질문당 시간 (MIN=숫자면 도구를 그보다 적게 맞을 때 실패). 프롬프트·도구 설명을 바꾸면 돌린다. 모델 답이 매번 달라 세 번 돌려 본다. DUMP=파일이면 시스템 프롬프트와 도구 정의를 JSON으로 적는다
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+sh keys.sh                                  # 열쇠를 휴대폰에 넣는다 (처음 깔 때, 앱을 지웠다 다시 깔았을 때)
+```
+
+열쇠는 APK에 넣지 않는다. `sh keys.sh`가 맥의 `~/.config/bonsai/api-key`와 `naver`(첫 줄 Client ID, 둘째 줄 Secret)를 표준 입력으로 앱의 `files/keys.in`에 넣고, 앱은 화면에 올 때(`onResume`) `Keys.load`가 Keystore AES-GCM으로 암호화해 `files/keys.bin`에 두고 평문을 지운다. 앱을 지우면 다시 돌린다. 모델 열쇠가 없으면 보내기 전에 안내하고(휴대폰에서 바로 하는 말은 한다), 네이버 열쇠가 없으면 검색 도구만 "열쇠가 없다"고 답한다. 보안 전체는 루트의 SECURITY.md.
+
+## Structure
+
+```
+app/src/main/java/me/andrew/assistant/
+  Gate.kt          Tool, 승인 게이트. 도구 실행의 유일한 길
+  Tools.kt         도구 정의(모델용 설명, 등급, 입력 검증, 실행), Phone·Screen 인터페이스, 시각 맞추기
+  Agent.kt         시스템 프롬프트, 맥의 모델 호출(Llm), 에이전트 루프
+  A2ui.kt          A2UI 메시지 만들기와 카드 렌더러
+  AndroidPhone.kt  실제 휴대폰: 권한 묻기와 캘린더 조회·쓰기, 열쇠(Keys)
+  Background.kt    앱 밖에서 도는 것: 아침 브리핑(Morning, MorningReceiver)과 홈 화면 위젯(Widget). 모델을 부르지 않는다
+  Motion.kt        움직임: 떠오르기(rise), 누름(press), 타자(Typewriter), 훑는 빛, 점, 이퀄라이저, 자라기(grow). Compose 기본 애니메이션만
+  Pet.kt           마스코트: 표정(Mood) 여섯과 숨쉬기·깜빡임. 그림 파일 없이 Canvas로 그린다
+  MainActivity.kt  대화 화면
+(network.xml은 빌드가 서버 목록으로 만든다. 평문 HTTP를 그 맥들에만 허용)
+app/src/main/res/drawable/ic_launcher_*.xml   앱 아이콘(AI 코어 고리, 마스코트로 바꾸지 않았다). mipmap-anydpi의 적응형 아이콘이 앞면·바탕·테마용(monochrome)을 묶는다. ic_spark는 알림 아이콘
+app/src/test/      단위 테스트(CoreTest)와 실제 모델 테스트(LiveTest)
+```
+
+## Domain Rules
+
+- 도구를 추가할 때는 `Tools.kt`의 `tools()`에 넣고, 루트 `CLAUDE.md`의 도구 표도 바꾼다. 휴대폰 API는 `Phone` 인터페이스에 메서드를 더하고 `AndroidPhone`에 구현한다. 테스트는 가짜 `Phone`을 쓴다.
+- 도구의 `run`은 화면을 직접 건드리지 않고 `Screen`(카드, 알림)으로 알린다.
+- 1등급(되돌릴 수 있는 쓰기)은 실행하고 `screen.card(surface, undo)`로 카드 아래에 되돌리기 버튼을 붙인다. 휴대폰에 쓴 내용은 모델의 말에 맡기지 않고 도구가 실제로 쓴 값으로 카드를 만들어 보여 준다 (`added()`).
+- 카드를 추가하면 `A2ui.kt`에 확인 함수(`from`)와 렌더러를 넣고, 도구의 `validate`가 같은 확인 함수를 쓴다. 렌더러는 형식이 틀리거나 모르는 카드를 받아도 예외를 던지지 않는다.
+- 권한은 `AndroidPhone`의 `need()`로 그 일을 하려는 순간에 묻는다. 거절되면 `Denied`를 던지고 게이트가 모델에 알린다. 권한을 추가하면 `AndroidManifest.xml`에도 넣는다.
+- 캘린더는 사용자 본인의 것(`mine()`)만 읽는다. 취소된 일정과 거절한 초대는 뺀다. 종일 일정은 UTC 자정으로 저장돼 있어 UTC로 읽고 날짜로 다시 거른다.
+- 건강은 Health Connect 플랫폼 API(`HealthConnectManager`)로 읽는다. 라이브러리를 넣지 않는다. 삼성 헬스가 Health Connect에 쓰도록 휴대폰에서 켜고, 삼성 헬스에서 한 번 동기화해야 기록이 들어온다(켜기만 하면 비어 있다). 삼성 헬스는 걸음을 하루짜리 기록 하나로 쓴다. 권한 창이 뜨려면 `AndroidManifest`의 `VIEW_PERMISSION_USAGE` activity-alias가 있어야 한다. 수면은 깬 날짜에 붙인다(삼성 헬스와 같다).
+- 알람·타이머는 우리 앱이 울리지 않고 휴대폰 시계 앱에 `AlarmClock` 인텐트로 맡긴다(`EXTRA_SKIP_UI`). 되돌리기는 없다: 삼성 시계는 `DISMISS_ALARM`에 알람 목록만 열고 `DISMISS_TIMER`는 도는 타이머도 울리는 타이머도 그대로 둔다 (2026-12-16 휴대폰에서 확인). 카드가 "되돌렸어요"라고 거짓말하지 않게 버튼을 뺐다 (`alarmSetsAndShowsWithoutAFakeUndo`). 위치는 `ACCESS_COARSE_LOCATION`만 받는다.
+- 사진: 입력창의 카메라 버튼으로 찍거나(`TakePicture`, `FileProvider`) 앨범(사진 선택기, 권한 없음)에서 고른다. `ImageDecoder`로 방향을 맞추고 1024px로 줄여 `filesDir/photos`에 둔다. 모델에는 그 차례에만 보내고 `Agent`가 끝나면 기록에서 뺀다.
+- 아침 브리핑과 위젯은 맥 없이 돈다: 앱이 캘린더와 건강 기록을 직접 읽고 글은 `morning()`, `glance()`가 만든다. 앱 밖에서는 권한을 묻지 못하니 이미 허용된 것만 쓴다(`quietPhone`). 건강 기록을 앱 밖에서 읽으려면 `READ_HEALTH_DATA_IN_BACKGROUND`가 있어야 하고, 아침 브리핑을 켤 때 묻는다. 아침 알림은 정확한 알람 권한 없이 5분 창(`setWindow`)으로 예약하고, 휴대폰을 다시 켜면 `MorningReceiver`가 다시 예약한다. 위젯은 30분마다, 그리고 앱이 답할 때마다 새로 그린다. 위젯의 마이크는 `listen` 엑스트라로 앱을 열어 바로 듣는다 (`launchMode="singleTask"`).
+- 첫 화면: 가운데에 말풍선으로 인사하는 마스코트(`Pet`, 누르면 듣는 얼굴을 하고 음성으로 말하기), 오늘 남은 일정 카드, 아래에 "이렇게 말해 보세요" 예시(`quick`, 누르면 바로 묻는다)와 [더 보기]. [더 보기]는 사용 예시 화면(`Guide`, `guide`)을 연다: 묶음마다 예시 말과 짧은 안내. "모든 걸 한다"가 아니라 "이렇게도 쓸 수 있다"만 보여 준다. 다른 앱을 여는 기능은 "그 앱을 열어 줘요"처럼 안내 한 줄로만 적는다. 사진 예시는 찍자마자 그 말로 묻는다(`autoAsk`). 앱을 열면 30분 안에 하던 대화만 이어서 열고, 그보다 오래됐으면 첫 화면으로 연다.
+- 기다리는 줄(`Working`)은 생각하는 얼굴의 작은 마스코트와 하는 일을 보여 준다(`doingText`): 검색이면 검색어, 도구 뒤에는 "찾은 것 정리하는 중", 5초가 넘으면 지난 초. 검색 답은 15~30초 걸린다.
+- 윗줄의 점과 글은 맥 연결 상태다(연결하는 중, 맥과 연결됨, 맥에 닿지 않아요). 닿지 않으면 졸고 있는 마스코트의 `Offline` 띠와 [다시 시도]. 모델을 기다리는 동안 보내기 버튼이 멈추기(■)가 되고, 멈추면 늦게 온 답은 버린다(`job` 취소). 보내기에 실패하면 보낸 말과 사진을 입력창에 되돌린다. 비서의 말은 길게 누르면 복사된다.
+- 움직임(`Motion.kt`, `Pet.kt`): 마스코트는 천천히 숨 쉬고 4.5초마다 눈을 깜빡이며, 표정의 꾸밈(소리 물결, 생각 풍선, Zz, 반짝임, 돋보기)이 조금씩 움직인다. 새 카드는 빛이 한 번 쓸고 지나간다(`shine`). `press`는 누를 때 짧게 진동한다. 대화 화면: 내 말은 오른쪽에서 튀어 들어오고(`slideIn`), 비서의 말은 민트 커서와 함께 찍히며 소리로 읽는 동안 앞의 점이 숨 쉰다. 새 카드 안의 줄은 차례로 떠오른다(`LocalFresh`, `cascade`). 진행 문구는 위로 밀리며 바뀌고, 기다리는 동안 입력창 테두리에 빛이 흐르며, 마이크·보내기·멈추기는 튀듯 바뀐다. 항목이 생기거나 사라지면 `animateItem`으로 자리를 옮긴다.
+- 새로 생긴 말과 카드만 떠오르고 비서의 말만 타자처럼 찍힌다 (`firstNew`, `played`). 저장된 대화를 열 때와 스크롤로 다시 볼 때는 움직이지 않는다.
+- 2등급(문자 보내기, 전화 걸기)은 `Gate`의 `ask`가 `Item.Ask` 승인 카드를 띄우고 사용자가 끝까지 밀 때까지 기다린다. 카드 내용은 `approval()`이 실행할 입력으로 만든다. 2등급 도구를 더하면 `PeopleTest`처럼 승인 없이 실행되지 않음을 테스트한다.
+- 일정 고치기·지우기는 `tools()`의 `seen`(이 대화에서 앱이 보여 준 일정)에 있는 id만 받는다. 휴대폰 쪽(`row()`)은 반복 일정과 본인 캘린더가 아닌 것을 null로 거절하고, 고치기 전 값을 되돌리기에 쓴다.
+- 길찾기·날씨의 장소 이름은 `Geocoder.getFromLocationName`으로 찾는다(한국 안을 먼저). 날씨는 `HttpURLConnection`으로 Open-Meteo를 부르고, 좌표는 소수점 한 자리로 줄여 보낸다. 지도 앱 버튼은 `<queries>`에 적은 앱(네이버 지도, 카카오맵)만 보인다.
+- 앱을 앞으로 가져올 때 `adb shell monkey`를 쓰지 않는다: 끝날 때 회전 잠금을 풀어(`thawRotation`) 휴대폰의 자동 회전을 켠다. `adb shell am start -n me.andrew.assistant/.MainActivity`를 쓴다. 휴대폰 설정(회전, 소리, 화면 밝기)을 바꾸는 명령은 쓰지 않는다.
+- 다른 앱은 링크로 열기만 한다 (택시는 `taxiUri()`로 목적지를 넣은 카카오 T, 길찾기는 지도 앱 버튼). 다른 앱의 화면을 읽거나 누르는 접근성 서비스는 넣지 않는다.
+- 맥에 닿지 않을 때(`online == false`이거나 모델 호출이 실패하면) `offline()`이 알아듣는 말(타이머, 알람, 오늘 남은 일정)은 같은 게이트로 휴대폰에서 바로 하고 "맥에 닿지 않아 휴대폰에서 바로 했어요."를 붙인다. 정해진 꼴만 알아듣고(상대 시각·반복 알람은 모른다) 나머지는 전처럼 입력창에 되돌린다. 모델이 도구를 이미 돌리고 끊겼으면 두 번 하지 않는다. 꼴을 더하면 `OfflineTest`에 넣는다.
+- 받은 문자는 바깥 글이다 (P5). `masked()`로 인증번호를 가리고, 결과에 바깥 글이라는 `note`를 붙인다.
+- 읽기 도구(0등급)는 모두 결과를 앱이 만든 카드로 보여 주고 모델에는 한두 문장만 맡긴다. `PeopleTest.everyReadShowsACard`가 카드 없이 끝나는 읽기 도구를 잡는다.
+- 카드는 도구를 불러야 뜬다. 같은 대화에서 다시 물으면 모델이 앞의 답을 되풀이하고 도구를 건너뛰어서, `SYSTEM`에 "앞에서 본 것이라도 매번 다시 부른다"를 넣었다.
+- 도구 결과의 지시문은 "해요체로"를 적는다. 모델이 결과 글의 말투(합니다체)를 따라 한다.
+- 오류 메시지에 개인 데이터(일정 제목, 번호)를 넣지 않는다. 게이트는 예외 내용을 모델에 넘기지 않는다.
+- 한자·가나는 `Llm.korean`이 `assets/cjk-tokens.json`을 `logit_bias`로 붙여 막는다. 사용자가 번역·외국어를 말하면(`foreign`) 막지 않은 `chat`을 쓴다. 목록은 모델 파일에 묶여 있어 모델을 바꾸면 `mac/cjk-tokens.sh`로 다시 만든다.
+- 답은 스트리밍으로 받는다 (`Llm.chat`의 `grow`, `stream()`). 받는 대로 `Item.Said(live = true)` 한 줄을 바꿔 그리고(커서가 남는다), 다 받으면 `say`가 마무리하고 소리로 읽는다. 쓰는 동안은 "생각하는 중" 줄을 감추고 글의 끝을 따라 내려간다. `grow`는 받는 스레드에서 불려 `runOnUiThread`로 넘긴다. 사진 질문은 JSON으로 묶여 스트리밍하지 않는다.
+- `SYSTEM`과 도구 정의는 요청마다 같아야 한다 (맥의 프롬프트 캐시). 지금 시각은 사용자 말 앞에 붙인다.
+- 화면을 돌려도 대화가 사라지지 않게 `configChanges`로 액티비티를 다시 만들지 않는다.
+- 대화는 하나에 파일 하나로 `filesDir/chats/<만든 시각>.json`에 화면과 `Agent.history`를 답이 끝날 때마다 저장한다. 목록은 파일의 수정 시각 순이다. 백업은 끈다(`allowBackup="false"`, P3). 되돌리기는 저장하지 않는다. 기록은 `Agent.MAX_CHARS`를 넘으면 오래된 말부터 잘린다.
+- 화면은 늘 밝은 모드에 부드러운 민트 한 색이다(누구나 무난하게, 2026-12-17). 색은 `MainActivity.kt`의 `Bright`(테마)와 `Paper`·`Mint`·`MintSoft`뿐이고, 민트 글자·버튼은 흰 바탕·흰 글자와 대비 4.5:1을 넘게 고른 `Mint`(#1F7F5C)를 쓴다. 고정폭 글씨와 영문 꼬리표는 쓰지 않는다: 카드의 작은 꼬리표(`Hud`)도 한국어다 ("일정 3개", "확인이 필요해요"). 마스코트(`Pet`, 머리에 새싹이 난 동글동글한 생물, 표정 `Mood` 여섯: 기본·듣는 중·생각 중·기뻐요·졸려요·살펴보는 중(지금은 쓰지 않는다))는 그림 파일 없이 120칸 좌표로 직접 그린다. 아이콘 라이브러리 대신 직접 그린다(`Mic`, `RoundButton`). 위젯과 아침 알림도 같은 색이다.
+- 첫 화면의 요약(`brief()`)은 앱이 캘린더를 직접 읽어 만든다. 모델을 부르지 않는다. 대화에서 요약을 물으면 `calendar_left`가 같은 카드와 `summary()`의 글을 낸다. 개수와 시간 계산은 모델에 맡기지 않는다.
+- 기억(`Memory`)은 `filesDir/memory.json`에 저장하고 `SYSTEM + memory.prompt()`로 모델에 넘긴다. 대화 목록 화면 위쪽에서 보고 지운다. 카드 없는 1등급 결과는 `screen.notice(text, undo)`로 알린다.
+- 스피커: 휴대폰의 `TextToSpeech`. 켜 두면 모델의 요약 답만 `speakable()`(시각을 "오후 1시 30분"으로, 기호를 뺌)로 읽는다. 카드는 자동으로 읽지 않고 카드의 [듣기]로만 `readout()`을 읽는다. 엔진(삼성·구글), 목소리, 빠르기는 대화 목록 화면 맨 위 `VOICE`에서 고른다. 인터넷이 필요한 목소리는 보이지 않는다 (P3). 설정은 `SharedPreferences`의 `voice`, `engine`, `voiceName`, `rate`.
+- 서버 목록은 빌드할 때 `~/.config/bonsai/servers`에서 읽어 `BuildConfig.MODEL_URLS`(공백으로 구분)에 넣는다. 없으면 빈 목록이다 (앱은 OFFLINE, 저장소에 주소를 두지 않는다). 앱은 1분마다 목록에서 닿는 첫 맥을 고르고(`server`), 새로 닿으면 `Llm.context()`로 문맥 크기를 읽어 `Agent.fit()`으로 기록 길이를 맞추고 `Agent.warm()`으로 캐시를 채운다. 평문 HTTP는 그 목록의 호스트에만 열린다: 빌드가 `build/generated/net/res/xml/network.xml`을 만든다 (domain이 없는 domain-config는 휴대폰이 거부해 앱이 켜지지 않으니 빈 목록이면 뺀다).

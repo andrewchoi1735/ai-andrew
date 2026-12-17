@@ -1,0 +1,91 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 일정 보기와 넣기. 처음 쓰는 순간에 묻는다 (P4). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- 사람: 연락처 찾기, 통화 기록, 문자 읽기(0등급). 문자 보내기와 전화 걸기는 승인 카드를 민 뒤에만 (2등급, P1). -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- 건강: 삼성 헬스가 Health Connect에 남긴 것을 읽기만 한다. 처음 물을 때 한꺼번에 묻는다 (P4). -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <!-- 알람·타이머는 휴대폰 시계 앱에 맞춘다. 위치는 동네 수준(대략)만. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- 아침 브리핑: 알림, 휴대폰을 다시 켠 뒤 다시 예약, 앱 밖에서 건강 기록 읽기 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+    <!-- 전화 기능이 없는 기기에도 설치는 되게 -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <!-- 카드의 [카톡] 버튼: 카카오톡이 깔려 있는지 보고 연다 (안드로이드 11부터 다른 앱은 적어 둔 것만 보인다). -->
+    <queries>
+        <package android:name="com.kakao.talk" />
+        <!-- 건강 카드의 "삼성 헬스에서 보기" -->
+        <package android:name="com.sec.android.app.shealth" />
+        <!-- 날씨 카드의 "날씨 앱에서 보기" (삼성 날씨) -->
+        <package android:name="com.sec.android.daemonapp" />
+        <!-- 길찾기 카드의 지도 앱 버튼 -->
+        <package android:name="com.nhn.android.nmap" />
+        <package android:name="net.daum.android.map" />
+        <!-- 택시: 목적지를 넣은 채로 카카오 T 열기 -->
+        <package android:name="com.kakao.taxi" />
+    </queries>
+
+    <application
+        android:label="AI 앤드류"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network"
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".MorningReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".Widget" android:exported="false" android:label="AI 앤드류">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+        <!-- 카메라 앱이 찍은 사진을 앱의 캐시에 쓰게 한다 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.photos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/photos" />
+        </provider>
+        <!-- Health Connect는 권한을 묻기 전에 "이 앱이 건강 데이터를 왜 쓰는지" 화면을 요구한다. 없으면 권한 창이 뜨지 않는다. -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

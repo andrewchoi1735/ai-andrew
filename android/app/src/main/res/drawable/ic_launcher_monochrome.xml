@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 테마 아이콘(한 가지 색)용 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="1.0" android:strokeWidth="4.2" android:strokeLineCap="round" android:pathData="M76.12,38.51 A27,27 0 0 1 54.00,81.00" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.55" android:strokeWidth="4.2" android:strokeLineCap="round" android:pathData="M31.88,69.49 A27,27 0 0 1 27.41,49.31" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.65" android:strokeWidth="3.0" android:strokeLineCap="round" android:pathData="M35.65,49.08 A19,19 0 1 1 68.55,66.21" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeAlpha="0.9" android:strokeWidth="3.0" android:strokeLineCap="round" android:pathData="M62.43,61.07 A11,11 0 0 1 46.22,61.78" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M49.80,54.0 a4.2,4.2 0 1,0 8.40,0 a4.2,4.2 0 1,0 -8.40,0" />
+</vector>

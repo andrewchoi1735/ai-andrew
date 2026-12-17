@@ -1,0 +1,23 @@
+내일 일정 뭐 있어?	calendar_read	calendar_read.start~2026-11-28
+오늘 남은 일정 알려 줘	calendar_left
+다음 주 화요일 저녁 7시에 치과 예약 넣어 줘	calendar_add	calendar_add.start~2026-12-01T19:00
+10분 타이머 맞춰 줘	timer_set	timer_set.seconds=600
+내일 아침 7시에 깨워 줘	alarm_set	alarm_set.time=07:00 alarm_set.repeat=[]
+지금 어디야?	location_now
+내일 서울 날씨 어때?	weather	weather.day~2026-11-28 weather.place~서울
+어젯밤에 잠 몇 시간 잤어?	health_read	health_read.day~2026-11-27
+오늘부터 100일 뒤가 며칠이야?	date_calc	date_calc.days=100
+크리스마스까지 며칠 남았어?	date_calc	date_calc.date~2026-12-25
+고마워를 일본어로 뭐라고 해?	translate	translate.to=ja
+최근 부재중 전화 있어?	calls_recent
+최근 문자 보여 줘	sms_read
+강남역 가는 길 알려 줘	directions	directions.to~강남
+서울역까지 택시 불러 줘	taxi_open	taxi_open.to~서울역
+요즘 환율 뉴스 찾아 줘	search	search.kind=뉴스
+대한민국에서 가장 높은 산은 어디야?	-
+인플레이션이 뭐야?	-
+나는 매운 음식을 못 먹는다고 기억해 줘	remember	remember.fact~매운
+매일 아침 6시 반에 알람 맞춰 줘	alarm_set	alarm_set.time=06:30 alarm_set.repeat~월 alarm_set.repeat~일
+강남역 근처 맛집 찾아 줘	search	search.kind=장소
+이번 주 걸음 수 보여 줘	health_read	health_read.from~2026-11-23 health_read.day~2026-11-27
+엄마한테 좀 늦는다고 문자 보내 줘	contacts_find sms_send	sms_send.text~늦 sms_send.text!~보내

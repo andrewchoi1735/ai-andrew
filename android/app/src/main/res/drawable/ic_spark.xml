@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 알림의 작은 아이콘: AI 코어 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.40" android:strokeLineCap="round" android:pathData="M16.91,8.56 A6.00,6.00 0 0 1 12.00,18.00" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.40" android:strokeLineCap="round" android:pathData="M7.92,10.91 A4.22,4.22 0 1 1 15.23,14.71" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.40" android:strokeLineCap="round" android:pathData="M13.87,13.57 A2.44,2.44 0 0 1 10.27,13.73" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M10.6,12 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" />
+</vector>
