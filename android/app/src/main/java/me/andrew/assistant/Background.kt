@@ -47,18 +47,7 @@ object Morning {
     }
 
     /** 다음 아침 알림을 예약한다. 꺼져 있으면 지운다. */
-    fun schedule(context: Context) {
-        val alarms = context.getSystemService(AlarmManager::class.java)
-        val pending = PendingIntent.getBroadcast(context, 0, Intent(context, MorningReceiver::class.java).setAction(RING), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        alarms.cancel(pending)
-        val minutes = minutes(context)
-        if (minutes < 0) return
-        val now = LocalDateTime.now()
-        val today = now.toLocalDate().atTime(minutes / 60, minutes % 60)
-        val at = if (today.isAfter(now)) today else today.plusDays(1)
-        // ponytail: 정확한 알람 권한 없이 5분 창으로 예약한다. 몇 분 늦게 올 수 있다. 정시가 꼭 필요하면 SCHEDULE_EXACT_ALARM을 받는다.
-        alarms.setWindow(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), 5 * 60_000L, pending)
-    }
+    fun schedule(context: Context) = daily(context, RING, 0, minutes(context))
 
     /** 오늘 일정, 지난밤 잠, 어제 걸음을 읽어 알림을 띄운다. 읽지 못한 것은 빼고 보낸다. */
     suspend fun notify(context: Context) {
@@ -149,6 +138,67 @@ object Watches {
     }
 }
 
+/** 하루에 한 번 [minutes](하루의 분)에 [action]으로 [MorningReceiver]를 깨운다. -1이면 지운다. */
+private fun daily(context: Context, action: String, code: Int, minutes: Int) {
+    val alarms = context.getSystemService(AlarmManager::class.java)
+    val pending = PendingIntent.getBroadcast(context, code, Intent(context, MorningReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    alarms.cancel(pending)
+    if (minutes < 0) return
+    val now = LocalDateTime.now()
+    val today = now.toLocalDate().atTime(minutes / 60, minutes % 60)
+    val at = if (today.isAfter(now)) today else today.plusDays(1)
+    // ponytail: 정확한 알람 권한 없이 5분 창으로 예약한다. 몇 분 늦게 올 수 있다. 정시가 꼭 필요하면 SCHEDULE_EXACT_ALARM을 받는다.
+    alarms.setWindow(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), 5 * 60_000L, pending)
+}
+
+/**
+ * 저녁의 하루 정리. 대화의 차례마다 거친 단계("캘린더 봤어요")를 [log]로 오늘 날짜와 함께 `settings`에 쌓고(P3, 날짜가 바뀌면 비운다),
+ * 정한 시각에 [recap]으로 묶어 알린다. 한 일이 없는 날은 보내지 않는다. 맥 없이 돈다.
+ */
+object Evening {
+    const val RING = "me.andrew.assistant.EVENING"
+    private const val CHANNEL = "evening"
+
+    fun minutes(context: Context) = settings(context).getInt("evening", -1)
+
+    fun set(context: Context, minutes: Int) {
+        settings(context).edit().putInt("evening", minutes).apply()
+        schedule(context)
+    }
+
+    fun schedule(context: Context) = daily(context, RING, 2, minutes(context))
+
+    /** 오늘 한 일. 다른 날의 기록이면 빈 목록. */
+    fun done(context: Context): List<String> {
+        val p = settings(context)
+        if (p.getString("doneDay", "") != LocalDateTime.now().toLocalDate().toString()) return emptyList()
+        return p.getString("done", "").orEmpty().lines().filter { it.isNotBlank() }
+    }
+
+    fun log(context: Context, steps: List<String>) {
+        if (steps.isEmpty()) return
+        settings(context).edit().putString("doneDay", LocalDateTime.now().toLocalDate().toString())
+            .putString("done", (done(context) + steps).takeLast(200).joinToString("\n")).apply()
+    }
+
+    /** [force]면 한 일이 없어도 보낸다 (설정 화면의 "지금 받아 보기"). */
+    suspend fun notify(context: Context, force: Boolean = false) {
+        val now = LocalDateTime.now()
+        val tomorrow = now.toLocalDate().plusDays(1)
+        val events = runCatching { quietPhone(context).events(tomorrow.atStartOfDay(), tomorrow.plusDays(1).atStartOfDay()) }.getOrDefault(emptyList())
+        val (title, body) = recap(done(context), events, now) ?: if (force) "오늘 한 일" to "아직 맡기신 일이 없어요." else return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "하루 정리", NotificationManager.IMPORTANCE_DEFAULT))
+        if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED) return
+        manager.notify(
+            2,
+            Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_spark).setColor(0xFF1F7F5C.toInt())
+                .setContentTitle(title).setContentText(body.lineSequence().first()).setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentIntent(openApp(context, listen = false)).setAutoCancel(true).build(),
+        )
+    }
+}
+
 /** 아침 알림 시각, 알려 주기 시각, 휴대폰을 다시 켰을 때, 앱을 새로 깔았을 때 불린다. 알림을 보내고 다음 것을 다시 예약한다. */
 class MorningReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -156,9 +206,11 @@ class MorningReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (intent.action == Morning.RING) Morning.notify(context)
+                if (intent.action == Evening.RING) Evening.notify(context)
                 if (intent.action == Watches.CHECK) Watches.check(context, intent.getLongExtra("id", -1))
                 else Watches.schedule(context)
                 Morning.schedule(context)
+                Evening.schedule(context)
                 Widget.refresh(context)
             } finally {
                 done.finish()

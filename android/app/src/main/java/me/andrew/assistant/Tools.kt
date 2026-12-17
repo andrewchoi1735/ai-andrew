@@ -1201,3 +1201,51 @@ fun watchText(w: Watch, forecast: Forecast?, steps: Long?): Pair<String, String>
         else -> "오늘 걸음" to "지금 ${"%,d".format(steps)}보예요. 목표 ${"%,d".format(w.goal)}보까지 ${"%,d".format(w.goal - steps)}보 남았어요."
     }
 }
+
+/** 하루 정리의 한 일 이름. 검색어는 잠금 화면에 보이지 않게 뺀다. */
+fun recapLabel(done: String): String = if (done.startsWith("‘")) "검색했어요" else done
+
+/**
+ * 저녁의 하루 정리 알림 (제목, 내용). [done]은 오늘 거친 단계("캘린더 봤어요")를 차례대로. 한 일이 없으면 null (보내지 않는다).
+ * 같은 일은 묶어 많은 차례로 다섯까지, 끝에 내일 첫 일정.
+ */
+fun recap(done: List<String>, tomorrow: List<Event>, now: LocalDateTime): Pair<String, String>? {
+    if (done.isEmpty()) return null
+    val counted = done.map(::recapLabel).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+    val title = "오늘 한 일 ${done.size}가지 · ${now.toLocalDate().format(shortDay)} (${dayName(now.dayOfWeek)})"
+    val things = counted.take(5).joinToString(" · ") { (label, n) -> if (n > 1) "$label ${n}번" else label } + if (counted.size > 5) " 외 ${counted.size - 5}가지" else ""
+    val first = tomorrow.filter { !it.allDay }.minByOrNull { it.start }
+    val next = when {
+        first != null -> "내일 첫 일정 ${clock(first.start)} ${first.title.ifBlank { "(제목 없음)" }}"
+        tomorrow.isNotEmpty() -> "내일은 종일 일정만 있어요"
+        else -> "내일은 일정이 없어요"
+    }
+    return title to "$things\n$next"
+}
+
+/**
+ * 이번 차례에 쓴 기억. 기억 문장과 비서가 보인 글(말, 카드) 사이에 공백을 빼고 네 글자 넘게 같은 조각이 있고,
+ * 그 조각이 사용자의 말에는 없으면 기억에서 온 것으로 본다 ("치과 가는 길" → 서초 연세치과).
+ * ponytail: 글자 겹침만 본다. 같은 낱말이 다른 데서 왔어도(위치 도구가 준 동네 이름) 기억으로 볼 수 있다.
+ */
+fun usedFacts(facts: List<String>, question: String, shown: String): List<String> {
+    fun bare(s: String) = s.replace(" ", "")
+    val q = bare(question)
+    val text = bare(shown)
+    return facts.filter { fact ->
+        val f = bare(fact)
+        // 가장 긴 같은 조각 (동적 계획법, 기억은 100자까지라 작다)
+        var best = ""
+        val prev = IntArray(text.length + 1)
+        for (i in 1..f.length) {
+            var diag = 0
+            for (j in 1..text.length) {
+                val up = prev[j]
+                prev[j] = if (f[i - 1] == text[j - 1]) diag + 1 else 0
+                if (prev[j] > best.length) best = f.substring(i - prev[j], i)
+                diag = up
+            }
+        }
+        best.length >= 4 && best !in q
+    }
+}

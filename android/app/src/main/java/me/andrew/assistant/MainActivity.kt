@@ -409,6 +409,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = Bright) { Surface(color = Paper) { Chat() } }
         }
         Morning.schedule(this) // 앱을 새로 깔았거나 예약이 사라졌을 때를 위해
+        Evening.schedule(this)
         // 위젯의 마이크로 열었으면 바로 듣는다. 화면이 그려진 뒤에.
         if (intent.getBooleanExtra("listen", false)) window.decorView.post { listen() }
     }
@@ -613,6 +614,12 @@ class MainActivity : ComponentActivity() {
                 } finally {
                     done = true
                     status?.let { doneText(doingText(it)) }?.let { steps = steps + it }
+                    Evening.log(applicationContext, steps) // 저녁의 하루 정리
+                    // 이번 차례에 쓴 기억을 꼬리표로 (모델이 말하지 않아도 앱이 글 겹침으로 알아본다)
+                    if (mark <= items.size) {
+                        val shown = items.drop(mark).joinToString(" ") { if (it is Item.Said && !it.mine) it.text else if (it is Item.Card) it.surface.toString() else "" }
+                        usedFacts(memory.facts, text, shown).forEach { fact -> add { Item.Notice(it, "기억을 썼어요: $fact", ok = true) } }
+                    }
                     if (steps.size >= 2 && mark <= items.size) items.add(mark, Item.Steps(nextId++, steps))
                     if (live >= 0) write((items.first { it.id == live } as Item.Said).text, growing = false) // 멈췄거나 끊긴 말은 받은 데까지
                     if (job == coroutineContext[Job]) {
@@ -737,6 +744,14 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onTry = { scope.launch(Dispatchers.IO) { Morning.notify(applicationContext) } },
+                        evening = Evening.minutes(applicationContext),
+                        onEvening = { minutes ->
+                            scope.launch {
+                                if (minutes >= 0) permit(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS))
+                                Evening.set(applicationContext, minutes)
+                            }
+                        },
+                        onTryEvening = { scope.launch(Dispatchers.IO) { Evening.notify(applicationContext, force = true) } },
                     )
                     VoiceSection(
                         engines, prefs.getString("engine", null) ?: tts?.defaultEngine, voices, prefs.getString("voiceName", null) ?: tts?.voice?.name,
@@ -1609,32 +1624,38 @@ private fun Pill(label: String, on: Boolean, onClick: () -> Unit) = Text(
     style = MaterialTheme.typography.labelLarge,
 )
 
-/** 아침 브리핑: 켜고 끄기, 시각(휴대폰의 시각 고르기 창), 지금 한 번 받아 보기. */
+/** 하루 한 번 오는 알림: 켜고 끄기, 시각(휴대폰의 시각 고르기 창), 지금 한 번 받아 보기. */
 @Composable
-private fun MorningSection(start: Int, onChange: (Int) -> Unit, onTry: () -> Unit) {
+private fun Daily(title: String, about: String, default: Int, start: Int, onChange: (Int) -> Unit, onTry: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var minutes by remember { mutableStateOf(start) }
     fun change(m: Int) {
         minutes = m
         onChange(m)
     }
-    Column(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 14.dp)) {
-        Hud("아침 브리핑", modifier = Modifier.padding(bottom = 6.dp))
-        Text(
-            "정한 시각에 오늘 일정, 지난밤 잠, 어제 걸음을 알림으로 보내요. 맥이 꺼져 있어도 와요.",
-            Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (minutes < 0) {
-                Pill("켜기 (07:30)", false) { change(7 * 60 + 30) }
-            } else {
-                Pill("%02d:%02d".format(minutes / 60, minutes % 60), true) {
-                    android.app.TimePickerDialog(context, { _, h, m -> change(h * 60 + m) }, minutes / 60, minutes % 60, true).show()
-                }
-                Pill("끄기", false) { change(-1) }
+    Hud(title, modifier = Modifier.padding(bottom = 6.dp))
+    Text(about, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (minutes < 0) {
+            Pill("켜기 (%02d:%02d)".format(default / 60, default % 60), false) { change(default) }
+        } else {
+            Pill("%02d:%02d".format(minutes / 60, minutes % 60), true) {
+                android.app.TimePickerDialog(context, { _, h, m -> change(h * 60 + m) }, minutes / 60, minutes % 60, true).show()
             }
-            Pill("지금 받아 보기", false, onTry)
+            Pill("끄기", false) { change(-1) }
         }
+        Pill("지금 받아 보기", false, onTry)
+    }
+}
+
+/** 아침 브리핑과 하루 정리, 위젯. */
+@Composable
+private fun MorningSection(start: Int, onChange: (Int) -> Unit, onTry: () -> Unit, evening: Int, onEvening: (Int) -> Unit, onTryEvening: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 14.dp)) {
+        Daily("아침 브리핑", "정한 시각에 오늘 일정, 지난밤 잠, 어제 걸음을 알림으로 보내요. 맥이 꺼져 있어도 와요.", 7 * 60 + 30, start, onChange, onTry)
+        Spacer(Modifier.height(14.dp))
+        Daily("하루 정리", "저녁에 오늘 맡기신 일과 내일 첫 일정을 알림으로 보내요. 한 일이 없는 날은 보내지 않아요.", 21 * 60 + 30, evening, onEvening, onTryEvening)
         Hud("위젯", modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
         Text("다음 일정, 오늘 걸음, 마이크 버튼이 있는 홈 화면 위젯이에요.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Pill("홈 화면에 추가", false) {

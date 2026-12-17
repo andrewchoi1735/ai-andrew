@@ -963,3 +963,26 @@ class WatchTest {
         assertEquals("날씨를 읽지 못했어요. 앱에서 다시 물어봐 주세요.", watchText(Watch(4, "날씨", now, "서울역"), null, null)!!.second)
     }
 }
+
+class RecapTest {
+    private val now = LocalDateTime.of(2026, 12, 17, 21, 30)
+
+    @Test fun recapCountsHidesQueriesAndNamesTomorrow() {
+        val done = listOf("캘린더 봤어요", "날씨 봤어요", "캘린더 봤어요", "‘엄마 생신 선물’ 찾았어요", "알람 맞췄어요")
+        val tomorrow = listOf(Event("치과 정기검진", now.plusDays(1).withHour(10).withMinute(30), now.plusDays(1).withHour(11), "", false))
+        val (title, body) = recap(done, tomorrow, now)!!
+        assertEquals("오늘 한 일 5가지 · 12/17 (목)", title)
+        assertEquals("캘린더 봤어요 2번 · 날씨 봤어요 · 검색했어요 · 알람 맞췄어요\n내일 첫 일정 10:30 치과 정기검진", body)
+        assertFalse(body.contains("선물")) // 검색어는 잠금 화면에 보이지 않는다
+        assertEquals("내일은 일정이 없어요", recap(listOf("날씨 봤어요"), emptyList(), now)!!.second.lines().last())
+        assertNull(recap(emptyList(), tomorrow, now))
+    }
+
+    @Test fun usedFactsFindsMemoryTheUserDidNotSay() {
+        val facts = listOf("단골 치과는 서초 연세치과다", "엄마 생일은 3월 2일", "회사는 역삼동")
+        assertEquals(listOf("단골 치과는 서초 연세치과다"), usedFacts(facts, "치과 가는 길 알려 줘", "서초 연세치과까지 대중교통으로 약 25분 걸려요."))
+        assertTrue(usedFacts(facts, "서초 연세치과 가는 길 알려 줘", "서초 연세치과까지 25분 걸려요.").isEmpty()) // 사용자가 말한 것
+        assertEquals(listOf("엄마 생일은 3월 2일"), usedFacts(facts, "엄마 생일 언제야?", "엄마 생일은 3월 2일이에요."))
+        assertTrue(usedFacts(facts, "내일 날씨 알려 줘", "내일은 맑아요.").isEmpty())
+    }
+}

@@ -37,8 +37,8 @@ Home (taking care of things first: directions to the next event, a missed call),
 - Weather, date math, translation, Naver search
 - Directions (address, distance and map-app buttons), taxi (opens Kakao T with the destination filled in — you press call yourself)
 - Ask about a photo: transcribe and translate text, identify things, wedding invitation → calendar event
-- Morning briefing notification and a home-screen widget
-- Taking care of things: the home screen surfaces the next event or a missed call with one-tap buttons, the chat shows the steps it is taking, and answer cards offer next steps (all built by the app, without the model)
+- Morning briefing notification, an evening recap (what you asked for today and tomorrow's first event), and a home-screen widget
+- Taking care of things: the home screen surfaces the next event or a missed call with one-tap buttons, the chat shows the steps it is taking, and answer cards offer next steps (all built by the app, without the model), plus a "used memory" tag when an answer relied on something it remembers
 - Watch and tell: "check the weather at Seoul Station again at 6 pm", "tell me at 9 pm if I haven't hit 10,000 steps" (the phone checks at that time without the Mac and sends a notification)
 - Even when the Mac is unreachable, timers, alarms and today's remaining events work right on the phone
 
