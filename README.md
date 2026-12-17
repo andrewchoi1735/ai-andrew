@@ -16,7 +16,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (OpenAI 호환 API)
 
 <p>
 <img src="docs/screens/home.png" width="250" alt="첫 화면">
-<img src="docs/screens/guide.png" width="250" alt="이렇게 써 보세요">
+<img src="docs/screens/agentic.png" width="250" alt="거친 단계와 다음 할 일">
 <img src="docs/screens/approval.png" width="250" alt="문자 승인 카드">
 </p>
 <p>
@@ -25,7 +25,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (OpenAI 호환 API)
 <img src="docs/screens/offline.png" width="250" alt="맥에 닿지 않을 때">
 </p>
 
-첫 화면, 사용 예시, 문자 승인 카드(끝까지 밀어야 보낸다), 사진 번역, 건강 카드, 맥에 닿지 않을 때. 화면의 일정과 기록은 모두 디버그 빌드의 가짜 예시다.
+첫 화면(먼저 챙겨 주기: 곧 있을 일정의 가는 길, 못 받은 전화), 거친 단계와 답 뒤의 다음 할 일, 문자 승인 카드(끝까지 밀어야 보낸다), 사진 번역, 건강 카드, 맥에 닿지 않을 때. 화면의 일정과 기록은 모두 디버그 빌드의 가짜 예시다.
 
 ## 할 수 있는 일
 
@@ -37,6 +37,8 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (OpenAI 호환 API)
 - 길찾기 (주소·거리와 지도 앱 버튼), 택시 (카카오 T를 목적지를 넣은 채로 열기만, 호출은 직접)
 - 사진 보고 묻기: 글 옮기기·번역, 무엇인지, 청첩장 → 일정
 - 아침 브리핑 알림, 홈 화면 위젯
+- 알아서 챙기기: 첫 화면에 곧 있을 일정·못 받은 전화와 한 번 누르면 되는 버튼, 기다리는 동안 거치는 단계, 답 카드 뒤의 다음 할 일 (모두 모델 없이 앱이 만든다)
+- 알려 주기: "저녁 6시에 서울역 날씨 다시 보고 알려 줘", "만 보 못 채우면 밤 9시에 알려 줘" (그 시각에 휴대폰이 맥 없이 확인해 알림)
 - 맥에 닿지 않아도 타이머·알람·오늘 남은 일정은 휴대폰에서 바로
 
 다른 앱은 링크로 열기만 하고, 그 앱의 화면을 읽거나 대신 누르지 않는다.

@@ -17,7 +17,7 @@ android/ app ──Tailscale──▶ mac/ llama-server (OpenAI-compatible API)
 
 <p>
 <img src="docs/screens/home.png" width="250" alt="Home">
-<img src="docs/screens/guide.png" width="250" alt="Usage examples">
+<img src="docs/screens/agentic.png" width="250" alt="Steps taken and next steps">
 <img src="docs/screens/approval.png" width="250" alt="SMS approval card">
 </p>
 <p>
@@ -26,7 +26,7 @@ android/ app ──Tailscale──▶ mac/ llama-server (OpenAI-compatible API)
 <img src="docs/screens/offline.png" width="250" alt="When the Mac is unreachable">
 </p>
 
-Home, usage examples, the SMS approval card (slide to the end to send), photo translation, the health card, and the sleepy mascot when the Mac is unreachable. All events and records shown are fake demo data from the debug build.
+Home (taking care of things first: directions to the next event, a missed call), the steps taken and next-step buttons after an answer, the SMS approval card (slide to the end to send), photo translation, the health card, and the sleepy mascot when the Mac is unreachable. All events and records shown are fake demo data from the debug build.
 
 ## What it can do
 
@@ -38,6 +38,8 @@ Home, usage examples, the SMS approval card (slide to the end to send), photo tr
 - Directions (address, distance and map-app buttons), taxi (opens Kakao T with the destination filled in — you press call yourself)
 - Ask about a photo: transcribe and translate text, identify things, wedding invitation → calendar event
 - Morning briefing notification and a home-screen widget
+- Taking care of things: the home screen surfaces the next event or a missed call with one-tap buttons, the chat shows the steps it is taking, and answer cards offer next steps (all built by the app, without the model)
+- Watch and tell: "check the weather at Seoul Station again at 6 pm", "tell me at 9 pm if I haven't hit 10,000 steps" (the phone checks at that time without the Mac and sends a notification)
 - Even when the Mac is unreachable, timers, alarms and today's remaining events work right on the phone
 
 Other apps are only opened through links. The assistant never reads or taps another app's screen.

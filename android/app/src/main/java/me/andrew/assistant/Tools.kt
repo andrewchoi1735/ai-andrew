@@ -594,7 +594,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
         run = { input ->
             val at = localTime(input.getString("at"))!!
             val what = input.getString("what")
-            val w = Watch(System.currentTimeMillis(), what, at, input.optString("place").trim(), if (what == "걸음") input.optInt("goal", 10_000) else 0)
+            val w = Watch(watchIds.incrementAndGet(), what, at, input.optString("place").trim(), if (what == "걸음") input.optInt("goal", 10_000) else 0)
             phone.watch(w)
             val day = dayText(at.toLocalDate(), now().toLocalDate())
             val text = if (what == "날씨") "$day ${clock(at)}에 ${w.place} 날씨를 보고 알려 드릴게요" else "$day ${clock(at)}에 걸음이 ${"%,d".format(w.goal)}보보다 적으면 알려 드릴게요"
@@ -1185,6 +1185,9 @@ fun restOfDay(times: List<String>, probs: List<Int>, now: String): Int? {
     val hour = now.take(13) // "2026-12-17T16"
     return times.indices.filter { times[it].take(10) == now.take(10) && times[it].take(13) >= hour }.mapNotNull { probs.getOrNull(it) }.maxOrNull()
 }
+
+/** 알려 주기 번호. 같은 밀리초에 둘을 만들어도 겹치지 않게 늘 1씩 늘린다 (겹치면 하나를 되돌릴 때 둘 다 지워졌다). */
+private val watchIds = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
 
 /** 예약한 확인 시각에 보낼 알림 (제목, 내용). 걸음이 목표를 채웠으면 null (알리지 않는다). 읽지 못한 것은 못 읽었다고 알린다. */
 fun watchText(w: Watch, forecast: Forecast?, steps: Long?): Pair<String, String>? = when (w.what) {

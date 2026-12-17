@@ -661,8 +661,12 @@ class MainActivity : ComponentActivity() {
         // 모델이 쓰는 중인 말의 길이. 쓰는 동안은 "생각하는 중" 줄을 감추고 글의 끝이 보이게 따라 내려간다.
         val growing = (items.lastOrNull() as? Item.Said)?.takeIf { it.live }?.text?.length ?: 0
         val working = status != null && growing == 0
-        LaunchedEffect(items.size, working, growing / 40) {
-            val last = items.size + (if (working) 1 else 0) - 1
+        // 마지막 차례의 마지막 카드에 이어서 할 일 (카드 종류로 앱이 정한다). 카드 뒤에 비서의 말이 붙어도 보인다.
+        val next = items.drop(items.indexOfLast { it is Item.Said && it.mine } + 1).lastOrNull { it is Item.Card }
+            .let { it as? Item.Card }?.takeIf { !working && !it.undone }?.let { nextSteps(it.surface) }.orEmpty()
+        // 끝까지 따라 내려간다 (다음 할 일 버튼이 있으면 그것까지)
+        LaunchedEffect(items.size, working, growing / 40, next.isNotEmpty()) {
+            val last = items.size + (if (working || next.isNotEmpty()) 1 else 0) - 1
             if (last >= 0) list.animateScrollToItem(last)
             if (growing > 0) list.scrollBy(10_000f)
         }
@@ -829,9 +833,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (working) item(key = "status") { Box(Modifier.animateItem()) { Working(doingText(status!!), steps) } }
-                    // 마지막 차례의 마지막 카드에 이어서 할 일 (카드 종류로 앱이 정한다). 카드 뒤에 비서의 말이 붙어도 보인다.
-                    val turn = items.drop(items.indexOfLast { it is Item.Said && it.mine } + 1)
-                    val next = (turn.lastOrNull { it is Item.Card } as? Item.Card)?.takeIf { !working && !it.undone }?.let { nextSteps(it.surface) }.orEmpty()
                     if (next.isNotEmpty()) item(key = "next") {
                         Row(Modifier.animateItem().rise().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             next.forEach { (label, prompt) -> Example("$label ›") { send(prompt) } }
