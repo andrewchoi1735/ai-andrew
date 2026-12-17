@@ -1066,3 +1066,72 @@ fun sweepPhotos(photos: java.io.File, chats: java.io.File, now: Long = System.cu
         .filter { it.name != "demo.jpg" && now - it.lastModified() > 3_600_000 && !used.contains(it.name) }
         .forEach { it.delete() }
 }
+
+/** 지금 하는 일("캘린더 보는 중")을 한 일("캘린더 봤어요")로. 모델을 기다린 것("생각하는 중")은 null. */
+fun doneText(doing: String): String? {
+    val ends = listOf(
+        "보는 중" to "봤어요", "찾는 중" to "찾았어요", "넣는 중" to "넣었어요", "읽는 중" to "읽었어요",
+        "맞추는 중" to "맞췄어요", "여는 중" to "열었어요", "고치는 중" to "고쳤어요", "지우는 중" to "지웠어요",
+        "승인을 기다리는 중" to "승인 카드를 보였어요", "하는 중" to "했어요",
+    )
+    if (doing == "생각하는 중" || doing == "찾은 것 정리하는 중") return null
+    val (from, to) = ends.firstOrNull { doing.endsWith(it.first) } ?: return null
+    return doing.dropLast(from.length) + to
+}
+
+/**
+ * 첫 화면의 "먼저 챙겨 주기" 한 줄과 버튼. 앱이 이미 읽은 일정과 통화로 만들고 모델을 부르지 않는다 (맥이 꺼져도 뜬다).
+ * 버튼: ask는 그 말로 묻고, alarm은 게이트로 alarm_set (value는 HH:MM, note는 알람 이름), dial·sms는 다이얼·문자 쓰기 화면만 연다.
+ */
+data class Nudge(val text: String, val steps: List<Step>)
+data class Step(val label: String, val kind: String, val value: String, val note: String = "")
+
+fun nudges(events: List<Event>, calls: List<Call>, now: LocalDateTime): List<Nudge> {
+    val out = mutableListOf<Nudge>()
+    // 3시간 안의 다음 일정: 가는 길, 30분 전 알람
+    events.filter { !it.allDay && it.start.isAfter(now) && it.start <= now.plusHours(3) }.minByOrNull { it.start }?.let { e ->
+        val left = java.time.Duration.between(now, e.start).toMinutes().coerceAtLeast(1)
+        val alarm = e.start.minusMinutes(30)
+        out += Nudge(
+            "${hm(left)} 뒤 ${e.title}" + (if (e.place.isNotBlank()) " · ${e.place}" else ""),
+            listOfNotNull(
+                Step("가는 길", "ask", "${e.place} 가는 길 알려 줘").takeIf { e.place.isNotBlank() },
+                Step("30분 전 알람", "alarm", clockOf(alarm), "${e.title.take(20)} 30분 전").takeIf { alarm.isAfter(now.plusMinutes(5)) },
+            ),
+        )
+    }
+    // 저녁에 보는 내일 아침 첫 일정: 한 시간 전 알람
+    if (now.hour >= 18) events.filter { !it.allDay && it.start.toLocalDate() == now.toLocalDate().plusDays(1) && it.start.hour < 11 }.minByOrNull { it.start }?.let { e ->
+        out += Nudge("내일 ${clockOf(e.start)} ${e.title}", listOf(Step("${clockOf(e.start.minusHours(1))} 알람", "alarm", clockOf(e.start.minusHours(1)), "${e.title.take(20)} 1시간 전")))
+    }
+    // 12시간 안의 부재중 전화 중 아직 다시 통화하지 않은 것
+    calls.filter { it.kind == "부재중" && it.number.isNotBlank() && it.at.isAfter(now.minusHours(12)) }
+        .filter { m -> calls.none { it.number == m.number && it.kind != "부재중" && it.at.isAfter(m.at) } }
+        .maxByOrNull { it.at }?.let { c ->
+            out += Nudge("${c.name.ifBlank { c.number }} 전화를 못 받았어요 · ${clockOf(c.at)}", listOf(Step("전화", "dial", c.number), Step("문자", "sms", c.number)))
+        }
+    return out.take(2)
+}
+
+private fun clockOf(t: LocalDateTime) = "%02d:%02d".format(t.hour, t.minute)
+
+/** 답 카드 아래의 "다음 할 일" 버튼 (말, 그 말로 물을 것). 카드 종류로 앱이 정한다. */
+fun nextSteps(surface: JSONObject): List<Pair<String, String>> {
+    val c = surface.optJSONObject("createSurface")?.optJSONArray("components")?.optJSONObject(0) ?: return emptyList()
+    val title = c.optString("title")
+    return when (c.optString("component")) {
+        "ScheduleCard" -> {
+            val items = c.optJSONArray("items") ?: return emptyList()
+            val place = (0 until items.length()).mapNotNull { items.optJSONObject(it)?.optString("place") }.firstOrNull { it.isNotBlank() }
+            listOfNotNull(place?.let { "‘${it.take(12)}’ 가는 길" to "$it 가는 길 알려 줘" }, place?.let { "그곳 날씨" to "$it 날씨 알려 줘" })
+        }
+        "DetailCard" -> when (c.optString("kind")) {
+            "route" -> listOf("택시 요금" to "${title}까지 택시 요금 알려 줘", "그곳 날씨" to "$title 날씨 알려 줘")
+            "place" -> listOf("가는 길" to "$title 가는 길 알려 줘")
+            "location" -> listOf("여기 날씨" to "지금 여기 날씨 알려 줘")
+            else -> emptyList()
+        }
+        "HealthCard" -> if ((c.optJSONArray("days")?.length() ?: 0) == 1) listOf("이번 주는?" to "이번 주 건강 기록 보여 줘") else emptyList()
+        else -> emptyList()
+    }
+}

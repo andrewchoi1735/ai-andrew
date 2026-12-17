@@ -863,3 +863,51 @@ class PhotoTest {
         root.deleteRecursively()
     }
 }
+
+class AgenticTest {
+    private val now = LocalDateTime.of(2026, 12, 17, 19, 0)
+
+    @Test fun doneTextTurnsDoingIntoDone() {
+        assertEquals("캘린더 봤어요", doneText("캘린더 보는 중"))
+        assertEquals("‘가장 높은 산’ 찾았어요", doneText("‘가장 높은 산’ 찾는 중"))
+        assertEquals("검색했어요", doneText("검색하는 중"))
+        assertEquals("승인 카드를 보였어요", doneText("승인을 기다리는 중"))
+        assertNull(doneText("생각하는 중"))
+        assertNull(doneText("찾은 것 정리하는 중"))
+    }
+
+    @Test fun nudgesPickTheNextEventTomorrowMorningAndAnUnansweredMissedCall() {
+        val events = listOf(
+            Event("필라테스", now.plusMinutes(90), now.plusMinutes(150), "역삼 스튜디오", false),
+            Event("늦은 회의", now.plusHours(4), now.plusHours(5), "", false), // 3시간 밖
+            Event("치과", now.plusDays(1).withHour(10).withMinute(30), now.plusDays(1).withHour(11), "", false),
+        )
+        val calls = listOf(
+            Call("준호", "01011112222", "부재중", now.minusHours(1), 0),
+            Call("엄마", "01033334444", "부재중", now.minusHours(3), 0),
+            Call("엄마", "01033334444", "건 전화", now.minusHours(2), 60), // 다시 걸었다
+        )
+        val all = nudges(events, calls, now.minusHours(0))
+        assertEquals(2, all.size) // 두 개까지
+        assertEquals("1시간 30분 뒤 필라테스 · 역삼 스튜디오", all[0].text)
+        assertEquals(listOf(Step("가는 길", "ask", "역삼 스튜디오 가는 길 알려 줘"), Step("30분 전 알람", "alarm", "20:00", "필라테스 30분 전")), all[0].steps)
+        assertEquals("내일 10:30 치과", all[1].text)
+        assertEquals("09:30", all[1].steps.single().value)
+        val noEvents = nudges(emptyList(), calls, now)
+        assertEquals("준호 전화를 못 받았어요 · 18:00", noEvents.single().text)
+        assertEquals(listOf("dial", "sms"), noEvents.single().steps.map { it.kind })
+        // 알람이 5분 안이면 알람 버튼은 빼고, 아침에는 내일 일정을 꺼내지 않는다
+        val morning = LocalDateTime.of(2026, 12, 17, 9, 0)
+        val soon = nudges(listOf(Event("회의", morning.plusMinutes(20), morning.plusMinutes(80), "", false), events[2]), emptyList(), morning)
+        assertEquals(1, soon.size)
+        assertTrue(soon[0].steps.isEmpty())
+    }
+
+    @Test fun nextStepsFollowTheCardKind() {
+        val schedule = surface("ScheduleCard", JSONObject().put("title", "내일").put("items", JSONArray().put(JSONObject().put("title", "점심").put("place", "회사 앞 국숫집"))))
+        assertEquals(listOf("회사 앞 국숫집 가는 길 알려 줘", "회사 앞 국숫집 날씨 알려 줘"), nextSteps(schedule).map { it.second })
+        assertEquals("강남역까지 택시 요금 알려 줘", nextSteps(surface("DetailCard", detail("route", "강남역", "", emptyList())))[0].second)
+        assertTrue(nextSteps(surface("DetailCard", detail("timer", "타이머", "3분", emptyList()))).isEmpty())
+        assertTrue(nextSteps(JSONObject()).isEmpty())
+    }
+}

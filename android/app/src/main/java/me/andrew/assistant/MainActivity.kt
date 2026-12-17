@@ -44,6 +44,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -145,6 +146,8 @@ sealed interface Item {
     data class Notice(override val id: Int, val text: String, val undo: (suspend () -> Unit)? = null, val ok: Boolean = false) : Item
     /** 2등급 승인 카드 (P1). 앱이 그리고, 끝까지 밀어야 [answer]가 true가 된다. 답하면 [result]가 남는다. */
     data class Ask(override val id: Int, val approval: Approval, val answer: CompletableDeferred<Boolean>?, val result: String? = null) : Item
+    /** 한 차례에 거친 단계("캘린더 봤어요"). 두 단계 이상일 때만 남긴다. 접혀 있다가 누르면 펼친다. */
+    data class Steps(override val id: Int, val steps: List<String>) : Item
 }
 
 // ponytail: 되돌리기는 저장하지 않는다. 앱을 다시 열면 버튼이 사라지고, 그때는 캘린더 앱에서 지운다.
@@ -153,11 +156,13 @@ private fun Item.json(): JSONObject = when (this) {
     is Item.Card -> JSONObject().put("card", surface).put("undone", undone)
     is Item.Notice -> JSONObject().put("notice", text).put("ok", ok)
     // 승인 카드는 결과 한 줄로만 남긴다. 다시 열었을 때 밀 수 있는 카드가 살아나지 않게.
+    is Item.Steps -> JSONObject().put("steps", JSONArray(steps))
     is Item.Ask -> JSONObject().put("notice", "${approval.action}: ${approval.who} · ${result ?: "답하지 않음"}").put("ok", true)
 }
 
 private fun item(id: Int, o: JSONObject): Item = when {
     o.has("said") -> Item.Said(id, o.optBoolean("mine"), o.getString("said"), o.optString("photo").takeIf { it.isNotEmpty() && File(it).exists() })
+    o.has("steps") -> o.getJSONArray("steps").let { a -> Item.Steps(id, (0 until a.length()).map { a.getString(it) }) }
     o.has("card") -> Item.Card(id, o.getJSONObject("card"), undone = o.optBoolean("undone"))
     else -> Item.Notice(id, o.optString("notice"), ok = o.optBoolean("ok"))
 }
@@ -442,6 +447,10 @@ class MainActivity : ComponentActivity() {
         }
         /** 지금 하는 일. null이면 쉬는 중. */
         var status by remember { mutableStateOf<String?>(null) }
+        /** 이번 차례에 끝낸 단계 ("캘린더 봤어요"). 기다리는 줄 위에 체크로 보인다. */
+        var steps by remember { mutableStateOf(listOf<String>()) }
+        /** 첫 화면의 먼저 챙겨 주기 (앱이 일정과 통화로 만든다) */
+        var nudged by remember { mutableStateOf(listOf<Nudge>()) }
         /** 지금 모델을 기다리는 일. 멈추기 버튼이 취소한다. */
         var job by remember { mutableStateOf<Job?>(null) }
         /** 맥의 모델 서버에 닿는지. null이면 확인 중. */
@@ -534,6 +543,7 @@ class MainActivity : ComponentActivity() {
             photo = null
             add { Item.Said(it, mine = true, text = text, photo = picture?.path) }
             status = ""
+            steps = emptyList()
             browsing = false
             readForeign = false
             tts?.stop()
@@ -564,7 +574,8 @@ class MainActivity : ComponentActivity() {
                         },
                         // 맥에서 받는 스레드에서 불린다. 화면 스레드로 넘긴다 (순서는 그대로, say보다 먼저).
                         grow = { partial -> if (partial.isNotEmpty()) runOnUiThread { if (!done) write(partial, growing = true) } },
-                        doing = { status = it },
+                        // 하는 일이 바뀌면 앞의 일은 끝난 단계가 된다
+                        doing = { next -> status?.let { doneText(doingText(it)) }?.let { if (it !in steps) steps = steps + it }; status = next },
                         photo = { answer ->
                             val lines = answer.optJSONArray("lines")?.let { a ->
                                 (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("o") to it.optString("t") }.filter { it.second.isNotBlank() }
@@ -598,6 +609,8 @@ class MainActivity : ComponentActivity() {
                     add { Item.Notice(it, "맥의 모델에 닿지 못했어요. 보낸 말은 입력창에 다시 넣어 두었어요.") }
                 } finally {
                     done = true
+                    status?.let { doneText(doingText(it)) }?.let { if (it !in steps) steps = steps + it }
+                    if (steps.size >= 2 && mark <= items.size) items.add(mark, Item.Steps(nextId++, steps))
                     if (live >= 0) write((items.first { it.id == live } as Item.Said).text, growing = false) // 멈췄거나 끊긴 말은 받은 데까지
                     if (job == coroutineContext[Job]) {
                         status = null
@@ -656,6 +669,14 @@ class MainActivity : ComponentActivity() {
             val now = LocalDateTime.now()
             val read = runCatching { brief(if (demoHome) demoEvents(now) else phone.events(now, now.toLocalDate().plusDays(2).atStartOfDay()), now) }
             today = read.getOrNull()?.let { surface("ScheduleCard", it) }
+            // 먼저 챙겨 주기: 첫 화면에서는 권한을 묻지 않는다 (통화 기록은 이미 허용했을 때만, P4)
+            val events = runCatching { if (demoHome) demoEvents(now) else phone.events(now, now.toLocalDate().plusDays(2).atStartOfDay()) }.getOrDefault(emptyList())
+            val calls = when {
+                demoHome -> listOf(Call("준호", "01012345678", "부재중", now.minusMinutes(40), 0))
+                checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) == PERMISSION_GRANTED -> runCatching { phone.calls(20) }.getOrDefault(emptyList())
+                else -> emptyList()
+            }
+            nudged = nudges(events, calls, now)
             free = read.isSuccess && today == null
         }
         // 화면 확인용 예시 ([demoing]). 앱이 떠 있을 때 다시 보내도 된다: adb shell am start -n me.andrew.assistant/.MainActivity --ez demo true
@@ -724,7 +745,20 @@ class MainActivity : ComponentActivity() {
                 }
             } else if (items.isEmpty() && status == null) {
                 Home(
-                    Modifier.weight(1f), today, free, online, onGuide = { guiding = true }, listen = { s -> readout(s)?.let { tts?.stop(); speak(it) } }, ask = ::send,
+                    Modifier.weight(1f), today, free, online, nudged, onStep = { step ->
+                        when (step.kind) {
+                            "ask" -> send(step.value)
+                            // 알람은 모델 없이 같은 게이트로 바로 맞춘다
+                            "alarm" -> scope.launch {
+                                add { Item.Said(it, mine = true, text = "${step.value} 알람 맞춰 줘") }
+                                agent.gate.execute("alarm_set", JSONObject().put("time", step.value).put("label", step.note).put("repeat", JSONArray()).toString())
+                                save()
+                            }
+                            // 사용자가 직접 누르는 것: 다이얼(걸리지 않는다)과 문자 쓰기 화면만 연다
+                            "dial" -> runCatching { startActivity(Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", step.value, null))) }
+                            "sms" -> runCatching { startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.fromParts("smsto", step.value, null))) }
+                        }
+                    }, onGuide = { guiding = true }, listen = { s -> readout(s)?.let { tts?.stop(); speak(it) } }, ask = ::send,
                     shoot = { prompt -> autoAsk = prompt; shoot() },
                     talk = { if (!listen()) add { Item.Notice(it, "이 휴대폰에서는 음성 인식을 쓸 수 없어요.") } },
                 )
@@ -755,6 +789,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             is Item.Ask -> ApprovalCard(item)
+                            is Item.Steps -> StepsRow(item.steps)
                             is Item.Notice -> NoticeRow(
                                 item,
                                 undo = item.undo?.let { undo ->
@@ -790,7 +825,14 @@ class MainActivity : ComponentActivity() {
                         } }
                         }
                     }
-                    if (working) item(key = "status") { Box(Modifier.animateItem()) { Working(doingText(status!!)) } }
+                    if (working) item(key = "status") { Box(Modifier.animateItem()) { Working(doingText(status!!), steps) } }
+                    // 답 카드 뒤의 다음 할 일 (카드 종류로 앱이 정한다)
+                    val next = (items.lastOrNull() as? Item.Card)?.takeIf { !working && !it.undone }?.let { nextSteps(it.surface) }.orEmpty()
+                    if (next.isNotEmpty()) item(key = "next") {
+                        Row(Modifier.animateItem().rise().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            next.forEach { (label, prompt) -> Example("$label ›") { send(prompt) } }
+                        }
+                    }
                 }
             }
             InputBar(
@@ -918,7 +960,7 @@ private fun Offline(retry: () -> Unit) {
 /** 대화가 없을 때: 말풍선으로 인사하는 마스코트(누르면 말하기), 오늘 남은 일정 카드, 아래에 "이렇게 말해 보세요" 예시. */
 @Composable
 private fun Home(
-    modifier: Modifier, today: JSONObject?, free: Boolean, online: Boolean?, onGuide: () -> Unit,
+    modifier: Modifier, today: JSONObject?, free: Boolean, online: Boolean?, nudged: List<Nudge>, onStep: (Step) -> Unit, onGuide: () -> Unit,
     listen: (JSONObject) -> Unit, ask: (String) -> Unit, shoot: (String) -> Unit, talk: () -> Unit,
 ) {
     val now = LocalDateTime.now()
@@ -974,6 +1016,7 @@ private fun Home(
                     night = now.hour >= 23 || now.hour < 5,
                 )
                 Text("길게 누르면 말로 물어봐요", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                nudged.forEachIndexed { i, n -> NudgeRow(n, onStep, Modifier.padding(top = if (i == 0) 16.dp else 8.dp).rise(delayMs = 220 + i * 60)) }
                 if (today != null) Box(Modifier.padding(top = 18.dp).rise(delayMs = 280)) { SurfaceView(today, listen = { listen(today) }) }
             }
         }
@@ -1148,7 +1191,10 @@ private fun Mine(text: String, photo: String? = null) {
 }
 
 @Composable
-private fun Working(text: String) {
+private fun Working(text: String, done: List<String> = emptyList()) {
+    Column {
+    // 끝낸 단계는 체크로 쌓인다 (일정 봤어요 → 날씨 봤어요 → 지금 하는 일)
+    done.forEach { Text("✓  $it", Modifier.padding(start = 12.dp, bottom = 6.dp).rise(), style = MaterialTheme.typography.bodySmall, color = Mint) }
     Row(Modifier.rise(), verticalAlignment = Alignment.CenterVertically) {
         Pet(Mood.Think, size = 34.dp)
         // 하는 일이 바뀌면 위로 밀려 올라가며 바뀐다 (캘린더 보는 중 → 생각하는 중)
@@ -1163,6 +1209,41 @@ private fun Working(text: String) {
         var sec by remember { mutableStateOf(0L) }
         LaunchedEffect(Unit) { while (true) { delay(1000); sec = (System.currentTimeMillis() - start) / 1000 } }
         if (sec >= 5) Hud("${sec}초", modifier = Modifier.padding(start = 10.dp))
+    }
+    }
+}
+
+/** 한 차례에 거친 단계. 접혀 있다가 누르면 펼친다. */
+@Composable
+private fun StepsRow(steps: List<String>) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.clip(RoundedCornerShape(12.dp)).press(onClick = { open = !open }).padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Text("✓  ${steps.size}단계로 찾았어요 ${if (open) "⌃" else "›"}", style = MaterialTheme.typography.bodySmall, color = Mint)
+        AnimatedVisibility(open) {
+            Column(Modifier.padding(top = 6.dp, start = 4.dp)) {
+                steps.forEachIndexed { i, t -> Text("${i + 1}. $t", Modifier.padding(vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+    }
+}
+
+/** 첫 화면의 먼저 챙겨 주기 한 줄: 알아챈 것과 한 번 누르면 되는 버튼. */
+@Composable
+private fun NudgeRow(n: Nudge, onStep: (Step) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surfaceContainerLow)
+            .border(1.dp, colors.outlineVariant, RoundedCornerShape(18.dp)).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(n.text, Modifier.weight(1f).padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+        n.steps.forEach { step ->
+            Text(
+                step.label,
+                Modifier.padding(start = 4.dp).clip(RoundedCornerShape(50)).background(MintSoft).press(onClick = { onStep(step) }).padding(horizontal = 12.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.labelLarge, color = Mint,
+            )
+        }
     }
 }
 
@@ -1353,9 +1434,10 @@ private fun demo(shot: String): List<(Int) -> Item> {
         { Item.Said(it, mine = true, text = "이번 주 건강 어때?") },
         { Item.Card(it, surface("HealthCard", healthCard(nights, today))) },
         { Item.Said(it, mine = false, text = "잠은 대체로 6시간대로 조금 부족하고, 걸음은 날마다 들쭉날쭉해요.") },
-        { Item.Said(it, mine = true, text = "이번 주말 일정 보여 줘") },
+        { Item.Said(it, mine = true, text = "이번 주말 일정이랑 결혼식 날 날씨 알려 줘") },
+        { Item.Steps(it, listOf("캘린더 봤어요", "청담동 날씨 봤어요")) },
         { Item.Card(it, surface("ScheduleCard", week)) },
-        { Item.Said(it, mine = false, text = "주말에 일정이 세 개 있어요. 토요일이 바빠요.") },
+        { Item.Said(it, mine = false, text = "주말에 일정이 세 개 있어요. 토요일 결혼식 날 청담동은 맑고 낮 기온 4도예요.") },
         { Item.Said(it, mine = true, text = "다음 주 화요일 저녁 7시에 준호랑 저녁 약속 비공개로 넣어 줘") },
         { Item.Card(it, surface("ScheduleCard", added(event, private = true, calendar = "내 캘린더", id = 1)), undo = {}) },
         { Item.Said(it, mine = false, text = "화요일 저녁 7시에 넣었어요.") },
