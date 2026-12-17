@@ -49,9 +49,9 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (OpenAI 호환 API)
 
 ## 세우기
 
-필요한 것: Apple Silicon 맥(메모리 16GB 이상), 안드로이드 14 이상 휴대폰, 두 기기에 같은 Tailscale 계정.
+필요한 것: Apple Silicon 맥(메모리 16GB 이상, 윈도우 PC도 된다), 안드로이드 14 이상 휴대폰, 두 기기에 같은 Tailscale 계정.
 
-1. 맥에 모델 서버: [docs/model-setup.md](docs/model-setup.md) (`brew install llama.cpp`, `mac/serve.sh`). 맥을 하나 더 쓰려면 [docs/second-mac.md](docs/second-mac.md).
+1. 맥에 모델 서버: [docs/model-setup.md](docs/model-setup.md) (`brew install llama.cpp`, `mac/serve.sh`). 맥을 하나 더 쓰려면 [docs/second-mac.md](docs/second-mac.md), 윈도우 PC는 [docs/windows.md](docs/windows.md).
 2. 빌드하는 맥에 설정 파일 (저장소 밖):
    - `~/.config/bonsai/servers`: 서버 주소, 한 줄에 하나 (`http://<맥의 Tailscale 이름>:8080`)
    - `~/.config/bonsai/api-key`: 서버 열쇠 (아무 긴 무작위 문자열)
@@ -66,6 +66,24 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (OpenAI 호환 API)
 4. 통화 기록과 문자 권한은 스토어 밖 앱이라 휴대폰 설정에서 "제한된 설정 허용"을 한 번 켜야 받을 수 있다.
 
 테스트: `cd android && ./gradlew testDebugUnitTest`
+
+## 자주 묻는 질문
+
+**윈도우에서도 되나요?**
+네, 윈도우 PC를 모델 서버로 쓰거나 윈도우에서 앱을 빌드할 수 있어요. 순서와 스크립트(`windows/serve.ps1`, `android/keys.ps1`)는 [docs/windows.md](docs/windows.md)에 있어요. 다만 윈도우에서는 아직 시험해 보지 않았어요. 휴대폰은 안드로이드여야 해요.
+
+**로컬 모델 말고 API 키(OpenAI, Gemini 등)로 쓸 수 있나요?**
+지금은 안 돼요. 이 앱은 "대화와 개인 데이터를 회사 서버로 보내지 않는다"를 원칙으로 집의 맥에서 도는 `llama-server`에 맞춰 만들었어요. 직접 바꾸려면 [`Agent.kt`](android/app/src/main/java/me/andrew/assistant/Agent.kt)의 `Llm`에서 아래를 고치면 돼요.
+- 요청에 `model`(모델 이름)을 넣는다.
+- `chat_template_kwargs`와 `logit_bias`를 뺀다. `logit_bias`는 Bonsai 토크나이저 전용 한자 금지 목록이라 다른 모델에서는 엉뚱한 글자를 막는다.
+- `reachable()`의 `/health`와 `context()`의 `/props`는 llama-server에만 있다. 늘 연결된 것으로 두고 문맥 크기는 고정값으로 한다.
+- `warm()`은 연결될 때마다 프롬프트를 한 번 보내 캐시를 채운다. 유료 API에서는 빼는 게 낫다.
+- 서버 목록에 `https://…` 주소를 적고, `~/.config/bonsai/api-key`에 그 서비스의 열쇠를 넣는다.
+
+이렇게 쓰면 대화, 일정, 문자, 건강 기록이 그 회사로 나가요.
+
+**맥(서버)이 꺼져 있으면요?**
+타이머, 알람, 오늘 남은 일정은 앱이 모델 없이 알아듣고 바로 해요. 나머지는 맥에 다시 닿을 때까지 기다려요.
 
 ## 라이선스
 

@@ -16,6 +16,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (Ternary Bonsai 2.5 27B,
 ## Packages
 
 - `mac/`: 모델 서버 실행 스크립트(`serve.sh`), 측정(`bench.sh`), 금지 토큰 목록 만들기(`cjk-tokens.sh`). llama.cpp(Homebrew)와 Tailscale 앱이 필요하다.
+- `windows/`: 윈도우 PC를 모델 서버로 쓸 때의 `serve.ps1` (`mac/serve.sh`와 같은 설정, 시험하지 않음). 순서는 [docs/windows.md](docs/windows.md).
 - `android/`: Kotlin + Jetpack Compose 앱. 의존성은 Compose와 Activity뿐이다.
 
 ## Integration Points
@@ -89,7 +90,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (Ternary Bonsai 2.5 27B,
 
 ## Change Propagation
 
-계약 변경은 이 문서 → `GOAL.md`(정책이 바뀔 때) → `android/` 순서로 한다. `mac/serve.sh`의 샘플링이나 포트를 바꾸면 이 문서의 표도 바꾼다.
+계약 변경은 이 문서 → `GOAL.md`(정책이 바뀔 때) → `android/` 순서로 한다. `mac/serve.sh`의 샘플링이나 포트를 바꾸면 이 문서의 표와 `windows/serve.ps1`도 바꾼다. `android/keys.sh`를 바꾸면 `android/keys.ps1`도 같이 바꾼다.
 
 ## Cross-Package Rules
 

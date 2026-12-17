@@ -50,9 +50,9 @@ Policies: [GOAL.md](GOAL.md) · Security: [SECURITY.md](SECURITY.md) · App ↔ 
 
 ## Setup
 
-You need: an Apple Silicon Mac (16 GB RAM or more), an Android 14+ phone, and the same Tailscale account on both.
+You need: an Apple Silicon Mac (16 GB RAM or more; a Windows PC also works), an Android 14+ phone, and the same Tailscale account on both.
 
-1. Model server on the Mac: [docs/model-setup.md](docs/model-setup.md) (`brew install llama.cpp`, `mac/serve.sh`). For a second Mac: [docs/second-mac.md](docs/second-mac.md).
+1. Model server on the Mac: [docs/model-setup.md](docs/model-setup.md) (`brew install llama.cpp`, `mac/serve.sh`). For a second Mac: [docs/second-mac.md](docs/second-mac.md); for a Windows PC: [docs/windows.md](docs/windows.md).
 2. Config files on the Mac you build on (kept outside the repo):
    - `~/.config/bonsai/servers`: server addresses, one per line (`http://<your Mac's Tailscale name>:8080`)
    - `~/.config/bonsai/api-key`: the server key (any long random string)
@@ -67,6 +67,24 @@ You need: an Apple Silicon Mac (16 GB RAM or more), an Android 14+ phone, and th
 4. Because the app is installed outside the Play Store, you must turn on "Allow restricted settings" once in the phone's settings before it can get call-log and SMS permissions.
 
 Tests: `cd android && ./gradlew testDebugUnitTest`
+
+## FAQ
+
+**Does it work on Windows?**
+Yes — you can run the model server on a Windows PC or build the app on Windows. Steps and scripts (`windows/serve.ps1`, `android/keys.ps1`) are in [docs/windows.md](docs/windows.md) (Korean). These have not been tested on Windows yet. The phone must be Android.
+
+**Can I use an API key (OpenAI, Gemini, …) instead of a local model?**
+Not out of the box. The app is built around one principle — chats and personal data never go to a company's servers — and is tuned for `llama-server` running on a Mac at home. To change it yourself, edit `Llm` in [`Agent.kt`](android/app/src/main/java/me/andrew/assistant/Agent.kt):
+- Add `model` (the model name) to the request.
+- Remove `chat_template_kwargs` and `logit_bias`. The `logit_bias` list bans CJK tokens for the Bonsai tokenizer only and would block random tokens on other models.
+- `/health` in `reachable()` and `/props` in `context()` exist only on llama-server. Treat the server as always reachable and use a fixed context size.
+- `warm()` sends the prompt once on every connect to fill the cache. Drop it for paid APIs.
+- Put an `https://…` address in the server list and the service's key in `~/.config/bonsai/api-key`.
+
+If you do this, your chats, calendar, messages and health records will be sent to that company.
+
+**What if the Mac (server) is off?**
+Timers, alarms and today's remaining events are understood by the app without the model and run right away. Everything else waits until the Mac is reachable again.
 
 ## License
 
