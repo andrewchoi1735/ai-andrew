@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -664,7 +665,11 @@ class MainActivity : ComponentActivity() {
             if (!demoHome) demo(File(filesDir, "photos/demo.jpg").path).forEach { item -> add { item(it) } }
         }
 
-        Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding().imePadding()) {
+        // 태블릿·가로 화면에서는 가운데 640dp 안에만 그린다 (카드와 입력창이 끝까지 늘어나지 않게)
+        Column(
+            Modifier.fillMaxSize().background(Paper).safeDrawingPadding().imePadding()
+                .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 640.dp),
+        ) {
             TopBar(
                 busy = status != null,
                 online = online,
@@ -807,11 +812,13 @@ class MainActivity : ComponentActivity() {
 /** 민트 점. [active]면 숨 쉬듯 깜빡인다. */
 @Composable
 private fun Pulse(active: Boolean, color: Color = Mint) {
-    val alpha by rememberInfiniteTransition().animateFloat(0.25f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse))
+    // 깜빡일 때만 시계를 돌린다: 비서의 말마다 점이 있어, 늘 돌리면 말이 많을수록 계속 다시 그렸다 (배터리)
+    val clock = if (active) slowClock(30) else null
     Box(
         Modifier.size(8.dp).drawBehind {
+            val alpha = clock?.let { 0.25f + 0.75f * (1f - kotlin.math.cos(2f * Math.PI.toFloat() * (it.value % 1400) / 1400f)) / 2f } ?: 1f
             drawCircle(color.copy(alpha = 0.18f), radius = size.minDimension)
-            drawCircle(color.copy(alpha = if (active) alpha else 1f))
+            drawCircle(color.copy(alpha = alpha))
         },
     )
 }
@@ -915,7 +922,15 @@ private fun Home(
     listen: (JSONObject) -> Unit, ask: (String) -> Unit, shoot: (String) -> Unit, talk: () -> Unit,
 ) {
     val now = LocalDateTime.now()
-    val greeting = when (now.hour) {
+    // 사흘 넘게 안 열었으면 반가워한다
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val missed = remember {
+        val p = context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        val last = p.getLong("seen", 0L)
+        p.edit().putLong("seen", System.currentTimeMillis()).apply()
+        last > 0 && System.currentTimeMillis() - last > 3 * 86_400_000L
+    }
+    val greeting = if (missed) "오랜만이에요! 보고 싶었어요." else when (now.hour) {
         in 5..11 -> "좋은 아침이에요!"
         in 12..17 -> "좋은 오후예요!"
         in 18..22 -> "좋은 저녁이에요!"
@@ -926,7 +941,10 @@ private fun Home(
         else -> now.format(DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN))
     }
     val colors = MaterialTheme.colorScheme
-    // 누르면 잠깐 듣는 얼굴을 하고 음성 인식을 연다
+    // 화면이 낮거나(가로, 작은 폰) 글자가 크면 예시를 옆으로 넘기는 한 줄로, 마스코트를 작게 (예시가 화면 절반을 덮었다)
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val compact = config.screenHeightDp < 720 || config.fontScale >= 1.3f
+    // 길게 누르면 잠깐 듣는 얼굴을 하고 음성 인식을 연다. 톡 치거나 쓰다듬으면 반응한다 (LivelyPet)
     var hearing by remember { mutableStateOf(false) }
     LaunchedEffect(hearing) { if (hearing) { delay(1500); hearing = false } }
     Column(modifier.fillMaxWidth()) {
@@ -948,12 +966,14 @@ private fun Home(
                     Typewriter(greeting, play = true, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                     Text(line, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
-                Pet(
+                LivelyPet(
                     when { online == false -> Mood.Sleep; hearing -> Mood.Listen; else -> Mood.Idle },
-                    Modifier.padding(top = 6.dp).rise(delayMs = 120).clip(CircleShape).press { hearing = true; talk() },
-                    size = if (today == null) 168.dp else 136.dp,
+                    size = when { compact -> 104.dp; today == null -> 168.dp; else -> 136.dp },
+                    onTalk = { hearing = true; talk() },
+                    modifier = Modifier.padding(top = 6.dp).rise(delayMs = 120),
+                    night = now.hour >= 23 || now.hour < 5,
                 )
-                Text("눌러서 말하기", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text("길게 누르면 말로 물어봐요", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 if (today != null) Box(Modifier.padding(top = 18.dp).rise(delayMs = 280)) { SurfaceView(today, listen = { listen(today) }) }
             }
         }
@@ -962,7 +982,9 @@ private fun Home(
                 Text("이렇게 말해 보세요", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 Text("더 보기 ›", Modifier.clip(RoundedCornerShape(10.dp)).press(onClick = onGuide).padding(8.dp), style = MaterialTheme.typography.labelLarge, color = colors.primary)
             }
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (compact) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                quick.forEachIndexed { i, q -> Example(q.label, Modifier.rise(delayMs = 360 + i * 70)) { if (q.camera) shoot(q.prompt) else ask(q.prompt) } }
+            } else androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 quick.forEachIndexed { i, q -> Example(q.label, Modifier.rise(delayMs = 360 + i * 70)) { if (q.camera) shoot(q.prompt) else ask(q.prompt) } }
             }
         }
@@ -1367,7 +1389,7 @@ private fun ApprovalCard(item: Item.Ask) {
         Hud(if (open) "확인이 필요해요" else "확인 끝", if (open) Mint else colors.onSurfaceVariant)
         Text(a.action, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Hud("받는 사람", colors.onSurfaceVariant, Modifier.width(64.dp))
+            Hud("받는 사람", colors.onSurfaceVariant, Modifier.widthIn(min = 64.dp).padding(end = 8.dp)) // 큰 글씨에서도 한 줄로
             Column {
                 Text(a.who, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                 if (a.known) Text(a.number, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

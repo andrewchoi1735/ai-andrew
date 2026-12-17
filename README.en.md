@@ -75,6 +75,9 @@ Tests: `cd android && ./gradlew testDebugUnitTest`
 **Does it work on Windows?**
 Yes — you can run the model server on a Windows PC or build the app on Windows. Steps and scripts (`windows/serve.ps1`, `android/keys.ps1`) are in [docs/windows.md](docs/windows.md) (Korean). These have not been tested on Windows yet. The phone must be Android.
 
+**Does it need a Samsung phone? What about tablets?**
+Any phone on Android 14 or later. Health data is read from Health Connect, so instead of Samsung Health any app that writes to Health Connect (Google Fit, …) works. Alarms and timers go to whatever clock app is installed. Small screens, large text, tablets and landscape were checked on the emulator; real-device use has only been on a Galaxy.
+
 **Can I use an API key (OpenAI, Gemini, …) instead of a local model?**
 Not out of the box. The app is built around one principle — chats and personal data never go to a company's servers — and is tuned for `llama-server` running on a Mac at home. To change it yourself, edit `Llm` in [`Agent.kt`](android/app/src/main/java/me/andrew/assistant/Agent.kt):
 - Add `model` (the model name) to the request.

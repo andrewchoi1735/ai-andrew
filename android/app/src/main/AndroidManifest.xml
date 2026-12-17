@@ -29,6 +29,10 @@
         <package android:name="com.kakao.talk" />
         <!-- 건강 카드의 "삼성 헬스에서 보기" -->
         <package android:name="com.sec.android.app.shealth" />
+        <!-- 삼성 헬스가 없으면 Health Connect 화면 -->
+        <intent>
+            <action android:name="android.health.connect.action.HEALTH_HOME_SETTINGS" />
+        </intent>
         <!-- 날씨 카드의 "날씨 앱에서 보기" (삼성 날씨) -->
         <package android:name="com.sec.android.daemonapp" />
         <!-- 길찾기 카드의 지도 앱 버튼 -->

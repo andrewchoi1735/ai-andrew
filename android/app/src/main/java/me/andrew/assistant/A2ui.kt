@@ -540,8 +540,12 @@ private fun HealthCard(title: String, note: String, days: List<HealthDay>, liste
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (listen != null) TextButton(onClick = listen) { Text("듣기", color = colors.onSurfaceVariant) }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { context.packageManager.getLaunchIntentForPackage("com.sec.android.app.shealth")?.let { open(context, it) } }) {
-                Text("삼성 헬스에서 보기  ›", fontWeight = FontWeight.SemiBold)
+            // 삼성 헬스가 없는 폰(픽셀 등)은 기록이 모이는 Health Connect 화면을 연다
+            val samsung = remember { context.packageManager.getLaunchIntentForPackage("com.sec.android.app.shealth") }
+            TextButton(onClick = { if (samsung != null) open(context, samsung)
+                else if (Intent("android.health.connect.action.HEALTH_HOME_SETTINGS").resolveActivity(context.packageManager) != null) open(context, Intent("android.health.connect.action.HEALTH_HOME_SETTINGS"))
+                else open(context, Intent(android.health.connect.HealthConnectManager.ACTION_MANAGE_HEALTH_PERMISSIONS)) }) {
+                Text(if (samsung != null) "삼성 헬스에서 보기  ›" else "Health Connect에서 보기  ›", fontWeight = FontWeight.SemiBold)
             }
         }
     }

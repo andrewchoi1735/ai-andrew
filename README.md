@@ -74,6 +74,9 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (OpenAI 호환 API)
 **윈도우에서도 되나요?**
 네, 윈도우 PC를 모델 서버로 쓰거나 윈도우에서 앱을 빌드할 수 있어요. 순서와 스크립트(`windows/serve.ps1`, `android/keys.ps1`)는 [docs/windows.md](docs/windows.md)에 있어요. 다만 윈도우에서는 아직 시험해 보지 않았어요. 휴대폰은 안드로이드여야 해요.
 
+**삼성 폰이 아니어도 되나요? 태블릿은요?**
+안드로이드 14 이상이면 돼요. 건강 기록은 Health Connect에서 읽어서, 삼성 헬스 대신 Health Connect에 기록을 남기는 다른 앱(구글 피트니스 등)이 있으면 돼요. 알람과 타이머는 휴대폰에 깔린 시계 앱에 맡겨요. 작은 화면, 큰 글자, 태블릿, 가로 화면은 에뮬레이터에서 확인했어요. 실제 기기는 갤럭시에서만 써 봤어요.
+
 **로컬 모델 말고 API 키(OpenAI, Gemini 등)로 쓸 수 있나요?**
 지금은 안 돼요. 이 앱은 "대화와 개인 데이터를 회사 서버로 보내지 않는다"를 원칙으로 집의 맥에서 도는 `llama-server`에 맞춰 만들었어요. 직접 바꾸려면 [`Agent.kt`](android/app/src/main/java/me/andrew/assistant/Agent.kt)의 `Llm`에서 아래를 고치면 돼요.
 - 요청에 `model`(모델 이름)을 넣는다.

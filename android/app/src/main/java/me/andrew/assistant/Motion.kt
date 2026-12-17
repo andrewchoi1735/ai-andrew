@@ -187,3 +187,22 @@ fun grow(target: Float, durationMs: Int = 900): Float {
     LaunchedEffect(target) { v.animateTo(target, tween(durationMs, easing = FastOutSlowInEasing)) }
     return v.value
 }
+
+/**
+ * 느린 시계: 처음 그린 때부터 지난 밀리초. 1초에 [fps]번만 바뀐다.
+ * 무한 애니메이션(rememberInfiniteTransition)은 화면 주사율(120Hz)대로 다시 그려, 가만히 둬도 CPU 한 코어의 3분의 2를 쓰고 휴대폰이 뜨거워졌다 (2026-12-17).
+ * 그리는 단계(Canvas, offset { })에서만 읽으면 다시 그리기만 하고 다시 구성하지 않는다. 화면이 멈추면(앱이 뒤로 가면) 함께 멈춘다.
+ */
+@Composable
+fun slowClock(fps: Int = 24): androidx.compose.runtime.State<Long> {
+    val ms = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val origin = remember { longArrayOf(-1L) }
+    LaunchedEffect(fps) {
+        val gap = 1000L / fps
+        while (true) {
+            androidx.compose.runtime.withFrameMillis { if (origin[0] < 0) origin[0] = it; ms.longValue = it - origin[0] }
+            kotlinx.coroutines.delay(gap - 4)
+        }
+    }
+    return ms
+}
