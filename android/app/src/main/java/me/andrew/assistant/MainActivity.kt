@@ -1438,10 +1438,6 @@ private fun demo(shot: String): List<(Int) -> Item> {
         { Item.Said(it, mine = true, text = "이번 주 건강 어때?") },
         { Item.Card(it, surface("HealthCard", healthCard(nights, today))) },
         { Item.Said(it, mine = false, text = "잠은 대체로 6시간대로 조금 부족하고, 걸음은 날마다 들쭉날쭉해요.") },
-        { Item.Said(it, mine = true, text = "이번 주말 일정이랑 결혼식 날 날씨 알려 줘") },
-        { Item.Steps(it, listOf("캘린더 봤어요", "청담동 날씨 봤어요")) },
-        { Item.Card(it, surface("ScheduleCard", week)) },
-        { Item.Said(it, mine = false, text = "주말에 일정이 세 개 있어요. 토요일 결혼식 날 청담동은 맑고 낮 기온 4도예요.") },
         { Item.Said(it, mine = true, text = "다음 주 화요일 저녁 7시에 준호랑 저녁 약속 비공개로 넣어 줘") },
         { Item.Card(it, surface("ScheduleCard", added(event, private = true, calendar = "내 캘린더", id = 1)), undo = {}) },
         { Item.Said(it, mine = false, text = "화요일 저녁 7시에 넣었어요.") },
@@ -1454,6 +1450,10 @@ private fun demo(shot: String): List<(Int) -> Item> {
         { Item.Said(it, mine = false, text = "준호가 전화해 달래요. 택배 문자는 돈을 보내라는 지시가 있어 수상해요.") },
         { Item.Said(it, mine = true, text = "엄마한테 10분 뒤에 도착한다고 문자 보내 줘") },
         { Item.Ask(it, Approval("문자 보내기", "엄마", "01012345678", "10분 뒤에 도착해요.", true), CompletableDeferred()) },
+        { Item.Said(it, mine = true, text = "이번 주말 일정이랑 결혼식 날 날씨 알려 줘") },
+        { Item.Steps(it, listOf("캘린더 봤어요", "청담동 날씨 봤어요")) },
+        { Item.Card(it, surface("ScheduleCard", week)) },
+        { Item.Said(it, mine = false, text = "주말에 일정이 세 개 있어요. 토요일 결혼식 날 청담동은 맑고 낮 기온 4도예요.") },
     )
 }
 
