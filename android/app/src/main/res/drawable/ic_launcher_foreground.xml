@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 앱 아이콘 앞면: 첫 화면의 AI 코어(라임 고리와 가운데 빛). 108dp 가운데 66dp 안에 그린다 -->
+<!-- 앱 아이콘 앞면: 마스코트(Pet.kt의 기본 얼굴, 120칸 좌표)를 108dp 가운데 66dp 안에 줄여 그린다 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFC6FF4D" android:fillAlpha="0.28" android:pathData="M45.50,54.0 a8.5,8.5 0 1,0 17.00,0 a8.5,8.5 0 1,0 -17.00,0" />
-    <path android:strokeColor="#FFC6FF4D" android:strokeAlpha="1.0" android:strokeWidth="4.2" android:strokeLineCap="round" android:pathData="M76.12,38.51 A27,27 0 0 1 54.00,81.00" />
-    <path android:strokeColor="#FFC6FF4D" android:strokeAlpha="0.55" android:strokeWidth="4.2" android:strokeLineCap="round" android:pathData="M31.88,69.49 A27,27 0 0 1 27.41,49.31" />
-    <path android:strokeColor="#FFC6FF4D" android:strokeAlpha="0.65" android:strokeWidth="3.0" android:strokeLineCap="round" android:pathData="M35.65,49.08 A19,19 0 1 1 68.55,66.21" />
-    <path android:strokeColor="#FFC6FF4D" android:strokeAlpha="0.9" android:strokeWidth="3.0" android:strokeLineCap="round" android:pathData="M62.43,61.07 A11,11 0 0 1 46.22,61.78" />
-    <path android:fillColor="#FFC6FF4D" android:pathData="M49.80,54.0 a4.2,4.2 0 1,0 8.40,0 a4.2,4.2 0 1,0 -8.40,0" />
+    <group android:scaleX="0.62" android:scaleY="0.62" android:translateX="16.8" android:translateY="18.04">
+        <path android:fillColor="#9FE3C3" android:fillAlpha="1" android:pathData="M60,20 C89,20 106,42 106,68 C106,94 87,106 60,106 C33,106 14,94 14,68 C14,42 31,20 60,20z" />
+        <path android:fillColor="#FFFFFF" android:fillAlpha="0.38" android:pathData="M33,84 a27,16 0 1,0 54,0 a27,16 0 1,0 -54,0z" />
+        <group android:rotation="-30" android:pivotX="40" android:pivotY="44">
+            <path android:fillColor="#FFFFFF" android:fillAlpha="0.45" android:pathData="M31,44 a9,5 0 1,0 18,0 a9,5 0 1,0 -18,0z" />
+        </group>
+        <path android:fillColor="#2E9E73" android:fillAlpha="1" android:pathData="M60,21 C59,14 55,9 47,8 C48,15 53,19 60,21z" />
+        <path android:fillColor="#45B98D" android:fillAlpha="1" android:pathData="M60,21 C61,13 66,8 75,7 C74,15 68,19 60,21z" />
+        <path android:fillColor="#FF9F93" android:fillAlpha="0.75" android:pathData="M30.5,74 a6.5,3.8 0 1,0 13,0 a6.5,3.8 0 1,0 -13,0z" />
+        <path android:fillColor="#FF9F93" android:fillAlpha="0.75" android:pathData="M76.5,74 a6.5,3.8 0 1,0 13,0 a6.5,3.8 0 1,0 -13,0z" />
+        <path android:fillColor="#17332A" android:fillAlpha="1" android:pathData="M40.8,62 a5.2,7 0 1,0 10.4,0 a5.2,7 0 1,0 -10.4,0z M68.8,62 a5.2,7 0 1,0 10.4,0 a5.2,7 0 1,0 -10.4,0z" />
+        <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M46,59.2 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0z M74,59.2 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0z" />
+        <path android:strokeColor="#17332A" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M54,72 Q60,78 66,72" />
+    </group>
 </vector>

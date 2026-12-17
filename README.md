@@ -1,3 +1,5 @@
+<img src="docs/mascot.svg" width="120" align="right" alt="마스코트">
+
 # AI 앤드류
 
 한국어 | [English](README.en.md)

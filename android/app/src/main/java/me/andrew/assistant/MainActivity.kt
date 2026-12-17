@@ -1306,7 +1306,15 @@ private fun demo(shot: String): List<(Int) -> Item> {
         },
         { Item.Said(it, mine = false, text = "수국으로 보여요. 흙의 산도에 따라 꽃 색이 바뀌는 꽃이에요.") },
         { Item.Said(it, mine = true, text = "평일마다 7시 반에 출근 알람 맞춰 줘") },
-        { Item.Card(it, surface("DetailCard", detail("alarm", "출근", "07:30", listOf("11/30(월) 07:30에 울려요", "2일 16시간 30분 뒤", "매주 월·화·수·목·금"))), undo = {}) },
+        {
+            // 날짜와 남은 시간은 오늘 기준으로 센다 (예시가 오래돼 보이지 않게)
+            val now = LocalDateTime.now()
+            val ring = nextRing(now, java.time.LocalTime.of(7, 30), java.time.DayOfWeek.entries.take(5))
+            val left = java.time.Duration.between(now, ring)
+            val span = listOfNotNull("${left.toDays()}일".takeIf { left.toDays() > 0 }, "${left.toHoursPart()}시간".takeIf { left.toHoursPart() > 0 }, "${left.toMinutesPart()}분").joinToString(" ")
+            val day = ring.format(DateTimeFormatter.ofPattern("M/d(E)", Locale.KOREAN))
+            Item.Card(it, surface("DetailCard", detail("alarm", "출근", "07:30", listOf("$day 07:30에 울려요", "$span 뒤", "매주 월·화·수·목·금"))), undo = {})
+        },
         { Item.Said(it, mine = true, text = "라면 3분 타이머") },
         { Item.Card(it, surface("DetailCard", detail("timer", "라면", "3분", listOf("3분 뒤에 울려요")) { put("endsAt", ends).put("seconds", 180) }), undo = {}) },
         { Item.Said(it, mine = true, text = "나 지금 어디야?") },

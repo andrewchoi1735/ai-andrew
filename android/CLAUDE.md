@@ -35,7 +35,7 @@ app/src/main/java/me/andrew/assistant/
   Pet.kt           마스코트: 표정(Mood) 여섯과 숨쉬기·깜빡임. 그림 파일 없이 Canvas로 그린다
   MainActivity.kt  대화 화면
 (network.xml은 빌드가 서버 목록으로 만든다. 평문 HTTP를 그 맥들에만 허용)
-app/src/main/res/drawable/ic_launcher_*.xml   앱 아이콘(AI 코어 고리, 마스코트로 바꾸지 않았다). mipmap-anydpi의 적응형 아이콘이 앞면·바탕·테마용(monochrome)을 묶는다. ic_spark는 알림 아이콘
+app/src/main/res/drawable/ic_launcher_*.xml   앱 아이콘(마스코트의 기본 얼굴, `Pet.kt`와 같은 120칸 좌표를 줄여 그린다. README의 `docs/mascot.svg`도 같은 그림). mipmap-anydpi의 적응형 아이콘이 앞면·바탕·테마용(monochrome)을 묶는다. ic_spark는 알림 아이콘
 app/src/test/      단위 테스트(CoreTest)와 실제 모델 테스트(LiveTest)
 ```
 

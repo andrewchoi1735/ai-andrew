@@ -1,3 +1,5 @@
+<img src="docs/mascot.svg" width="120" align="right" alt="Mascot">
+
 # AI Andrew
 
 [한국어](README.md) | English
