@@ -94,3 +94,5 @@ Timers, alarms and today's remaining events are understood by the app without th
 ## License
 
 [MIT](LICENSE)
+
+Weather data by [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))

@@ -93,3 +93,5 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (OpenAI 호환 API)
 ## 라이선스
 
 [MIT](LICENSE)
+
+날씨 데이터: [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))
