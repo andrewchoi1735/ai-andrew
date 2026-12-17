@@ -1055,3 +1055,14 @@ fun offline(text: String, now: java.time.LocalTime): Pair<String, JSONObject>? {
     if ("일정" in t && Regex("오늘|남은").containsMatchIn(t)) return "calendar_left" to JSONObject()
     return null
 }
+
+/**
+ * 어느 대화에도 남지 않은 사진을 지운다 (대화를 지운 뒤, P3). 사진 이름(만든 시각.jpg)이 대화 파일 글에 없으면 지운다.
+ * 1시간 안에 만든 것은 둔다: 아직 저장되지 않은 지금 대화나 입력창이 쓰고 있을 수 있다. 예시 사진(demo.jpg)도 둔다.
+ */
+fun sweepPhotos(photos: java.io.File, chats: java.io.File, now: Long = System.currentTimeMillis()) {
+    val used = chats.listFiles().orEmpty().joinToString("\n") { runCatching { it.readText() }.getOrDefault("") }
+    photos.listFiles().orEmpty()
+        .filter { it.name != "demo.jpg" && now - it.lastModified() > 3_600_000 && !used.contains(it.name) }
+        .forEach { it.delete() }
+}

@@ -845,3 +845,21 @@ class DirectionsTest {
         assertEquals(1, opened.size)
     }
 }
+
+class PhotoTest {
+    @Test fun deletingAChatDeletesOnlyItsOldPhotos() {
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        val photos = java.io.File(root, "photos").apply { mkdirs() }
+        val chats = java.io.File(root, "chats").apply { mkdirs() }
+        val now = 10_000_000_000L
+        fun photo(name: String, age: Long) = java.io.File(photos, name).apply { writeText("x"); setLastModified(now - age) }
+        val kept = photo("1000.jpg", 7_200_000)       // 남은 대화가 쓴다
+        val gone = photo("2000.jpg", 7_200_000)       // 지운 대화의 사진
+        val fresh = photo("3000.jpg", 60_000)         // 방금 찍어 아직 저장 전
+        val demo = photo("demo.jpg", 7_200_000)
+        java.io.File(chats, "1.json").writeText(JSONObject().put("said", "메뉴").put("photo", "/data/files/photos/1000.jpg").toString())
+        sweepPhotos(photos, chats, now)
+        assertTrue(kept.exists()); assertFalse(gone.exists()); assertTrue(fresh.exists()); assertTrue(demo.exists())
+        root.deleteRecursively()
+    }
+}

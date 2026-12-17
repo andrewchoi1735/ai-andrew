@@ -258,7 +258,6 @@ class MainActivity : ComponentActivity() {
             if (scale < 1f) decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
             decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
         }
-        // ponytail: 대화를 지워도 사진 파일은 남는다. 쌓여서 문제가 되면 대화를 지울 때 함께 지운다.
         File(filesDir, "photos").apply { mkdirs() }.resolve("${System.currentTimeMillis()}.jpg").also { f ->
             f.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
         }
@@ -712,6 +711,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }) { f ->
                     f.delete()
+                    scope.launch(Dispatchers.IO) { sweepPhotos(File(filesDir, "photos"), dir) } // 그 대화의 사진도 지운다
                     if (f == file) {
                         open(null)
                         browsing = true
@@ -1321,10 +1321,10 @@ private fun demo(shot: String): List<(Int) -> Item> {
             val left = java.time.Duration.between(now, ring)
             val span = listOfNotNull("${left.toDays()}일".takeIf { left.toDays() > 0 }, "${left.toHoursPart()}시간".takeIf { left.toHoursPart() > 0 }, "${left.toMinutesPart()}분").joinToString(" ")
             val day = ring.format(DateTimeFormatter.ofPattern("M/d(E)", Locale.KOREAN))
-            Item.Card(it, surface("DetailCard", detail("alarm", "출근", "07:30", listOf("$day 07:30에 울려요", "$span 뒤", "매주 월·화·수·목·금"))), undo = {})
+            Item.Card(it, surface("DetailCard", detail("alarm", "출근", "07:30", listOf("$day 07:30에 울려요", "$span 뒤", "매주 월·화·수·목·금"))))  // 실제 알람 카드처럼 되돌리기가 없다
         },
         { Item.Said(it, mine = true, text = "라면 3분 타이머") },
-        { Item.Card(it, surface("DetailCard", detail("timer", "라면", "3분", listOf("3분 뒤에 울려요")) { put("endsAt", ends).put("seconds", 180) }), undo = {}) },
+        { Item.Card(it, surface("DetailCard", detail("timer", "라면", "3분", listOf("3분 뒤에 울려요")) { put("endsAt", ends).put("seconds", 180) }), undo = null) },
         { Item.Said(it, mine = true, text = "나 지금 어디야?") },
         { Item.Card(it, surface("DetailCard", detail("location", "지금 위치", "서울특별시 강남구 역삼동", listOf("정확도 약 800m")) { put("lat", 37.5).put("lon", 127.036) })) },
         { Item.Said(it, mine = false, text = "지금 서울 강남구 역삼동 근처에 있어요.") },
