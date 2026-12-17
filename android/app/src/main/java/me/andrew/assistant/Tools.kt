@@ -581,7 +581,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "health_read",
         tier = 0,
-        description = "삼성 헬스의 걸음, 수면, 심박, 운동을 읽는다. 수면은 깬 날짜에 붙어서 지난밤 잠(어제 잘 잤어?)은 day=오늘.",
+        description = "휴대폰의 건강 기록(걸음, 수면, 심박, 운동)을 읽는다. 수면은 깬 날짜에 붙어서 지난밤 잠(어제 잘 잤어?)은 day=오늘.",
         params = schema(
             "day" to text("마지막 날 2026-11-28"),
             "from" to text("첫날 (이번 주면 월요일, 최근 일주일이면 6일 전). 하루면 빈 문자열"),

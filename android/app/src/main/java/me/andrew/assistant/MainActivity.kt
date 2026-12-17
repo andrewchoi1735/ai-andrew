@@ -429,6 +429,8 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra("listen", false)) listen()
         if (demoing) demoAsks++
+        // 디버그 빌드만: 떠 있는 앱에 말을 보낸다 (adb는 한글을 입력하지 못한다). adb shell am start -n me.andrew.assistant/.MainActivity --es ask '서울 날씨 알려 줘'
+        if (BuildConfig.DEBUG) intent.getStringExtra("ask")?.let { heard(it) }
     }
 
     @Composable
@@ -575,7 +577,7 @@ class MainActivity : ComponentActivity() {
                         // 맥에서 받는 스레드에서 불린다. 화면 스레드로 넘긴다 (순서는 그대로, say보다 먼저).
                         grow = { partial -> if (partial.isNotEmpty()) runOnUiThread { if (!done) write(partial, growing = true) } },
                         // 하는 일이 바뀌면 앞의 일은 끝난 단계가 된다
-                        doing = { next -> status?.let { doneText(doingText(it)) }?.let { if (it !in steps) steps = steps + it }; status = next },
+                        doing = { next -> status?.let { doneText(doingText(it)) }?.let { steps = steps + it }; status = next },
                         photo = { answer ->
                             val lines = answer.optJSONArray("lines")?.let { a ->
                                 (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("o") to it.optString("t") }.filter { it.second.isNotBlank() }
@@ -609,7 +611,7 @@ class MainActivity : ComponentActivity() {
                     add { Item.Notice(it, "맥의 모델에 닿지 못했어요. 보낸 말은 입력창에 다시 넣어 두었어요.") }
                 } finally {
                     done = true
-                    status?.let { doneText(doingText(it)) }?.let { if (it !in steps) steps = steps + it }
+                    status?.let { doneText(doingText(it)) }?.let { steps = steps + it }
                     if (steps.size >= 2 && mark <= items.size) items.add(mark, Item.Steps(nextId++, steps))
                     if (live >= 0) write((items.first { it.id == live } as Item.Said).text, growing = false) // 멈췄거나 끊긴 말은 받은 데까지
                     if (job == coroutineContext[Job]) {
@@ -826,8 +828,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (working) item(key = "status") { Box(Modifier.animateItem()) { Working(doingText(status!!), steps) } }
-                    // 답 카드 뒤의 다음 할 일 (카드 종류로 앱이 정한다)
-                    val next = (items.lastOrNull() as? Item.Card)?.takeIf { !working && !it.undone }?.let { nextSteps(it.surface) }.orEmpty()
+                    // 마지막 차례의 마지막 카드에 이어서 할 일 (카드 종류로 앱이 정한다). 카드 뒤에 비서의 말이 붙어도 보인다.
+                    val turn = items.drop(items.indexOfLast { it is Item.Said && it.mine } + 1)
+                    val next = (turn.lastOrNull { it is Item.Card } as? Item.Card)?.takeIf { !working && !it.undone }?.let { nextSteps(it.surface) }.orEmpty()
                     if (next.isNotEmpty()) item(key = "next") {
                         Row(Modifier.animateItem().rise().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             next.forEach { (label, prompt) -> Example("$label ›") { send(prompt) } }
