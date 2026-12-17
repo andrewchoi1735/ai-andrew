@@ -380,6 +380,15 @@ class AndroidPhone(
         Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds).putExtra(AlarmClock.EXTRA_MESSAGE, label),
     )
 
+    /** 나중에 알릴 것을 예약한다 (Background.kt의 [Watches]). 알림은 앱 밖에서 오니 권한을 지금 묻는다. */
+    override suspend fun watch(w: Watch) {
+        need(android.Manifest.permission.POST_NOTIFICATIONS)
+        if (w.what == "걸음") need(HealthPermissions.READ_STEPS, HealthPermissions.READ_HEALTH_DATA_IN_BACKGROUND)
+        Watches.add(context, w)
+    }
+
+    override suspend fun unwatch(id: Long) = Watches.remove(context, id)
+
     /** 대략적인 위치(동네 수준). 정확한 위치 권한은 받지 않는다. */
     override suspend fun location(): Place? {
         need(ACCESS_COARSE_LOCATION)
@@ -428,7 +437,7 @@ class AndroidPhone(
         val url = java.net.URL(
             "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
                 "&current=temperature_2m,apparent_temperature,weather_code" +
-                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7",
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=precipitation_probability&timezone=auto&forecast_days=7",
         )
         val c = url.openConnection() as java.net.HttpURLConnection
         c.connectTimeout = 10_000
@@ -443,7 +452,14 @@ class AndroidPhone(
                 d.getJSONArray("precipitation_probability_max").optInt(i),
             )
         }
-        Forecast(now.getDouble("temperature_2m"), now.getDouble("apparent_temperature"), now.getInt("weather_code"), days)
+        // 오늘은 남은 시간의 비 확률로 (하루 값은 지나간 아침 비까지 센다)
+        val h = json.optJSONObject("hourly")
+        val rest = h?.let { o ->
+            val t = o.getJSONArray("time"); val p = o.getJSONArray("precipitation_probability")
+            restOfDay((0 until t.length()).map { t.getString(it) }, (0 until p.length()).map { p.optInt(it) }, now.getString("time"))
+        }
+        val fixed = if (rest != null && days.isNotEmpty()) listOf(days[0].copy(rain = rest)) + days.drop(1) else days
+        Forecast(now.getDouble("temperature_2m"), now.getDouble("apparent_temperature"), now.getInt("weather_code"), fixed)
     }
 
     /** 네이버 검색 (NAVER API HUB, 네이버 클라우드). 2026-07-31부터 새 열쇠는 개발자센터(openapi.naver.com)가 아니라 여기서만 받는다. 보내는 것은 검색어뿐이다. 굵게(<b>)와 &amp; 같은 HTML은 글로 바꾼다. */

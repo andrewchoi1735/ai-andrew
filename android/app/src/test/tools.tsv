@@ -21,3 +21,5 @@
 강남역 근처 맛집 찾아 줘	search	search.kind=장소
 이번 주 걸음 수 보여 줘	health_read	health_read.from~2026-11-23 health_read.day~2026-11-27
 엄마한테 좀 늦는다고 문자 보내 줘	contacts_find sms_send	sms_send.text~늦 sms_send.text!~보내
+저녁 6시에 서울역 날씨 다시 보고 알려 줘	watch	watch.what=날씨 watch.at~2026-11-27T18:00 watch.place~서울역
+오늘 만 보 못 채우면 밤 9시에 알려 줘	watch	watch.what=걸음 watch.at~2026-11-27T21:00

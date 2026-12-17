@@ -735,7 +735,7 @@ class WeatherTest {
     @Test fun todayShowsNowAndNextDays() {
         val (card, summary) = weatherCard("서울", f, today, today)
         assertEquals("8°", card.getString("value"))
-        assertEquals("서울 지금 대체로 맑음, 8도예요 (체감 5도). 오늘 최고 15도, 최저 3도, 비 올 확률 10%예요.", summary)
+        assertEquals("서울 지금 대체로 맑음, 8도예요 (체감 5도). 오늘 최고 15도, 최저 3도, 남은 시간 비 올 확률 10%예요.", summary)
         assertEquals("내일(화) 비 12°/1°", card.getJSONArray("lines").getString(2))
     }
 
@@ -909,5 +909,57 @@ class AgenticTest {
         assertEquals("강남역까지 택시 요금 알려 줘", nextSteps(surface("DetailCard", detail("route", "강남역", "", emptyList())))[0].second)
         assertTrue(nextSteps(surface("DetailCard", detail("timer", "타이머", "3분", emptyList()))).isEmpty())
         assertTrue(nextSteps(JSONObject()).isEmpty())
+    }
+}
+
+class RainTest {
+    @Test fun todayCountsOnlyTheHoursLeft() {
+        val times = (0..23).map { "2026-12-17T%02d:00".format(it) } + "2026-12-18T00:00"
+        val probs = (0..23).map { if (it < 10) 100 else 10 } + 90
+        assertEquals(10, restOfDay(times, probs, "2026-12-17T16:45")) // 아침 비와 내일은 세지 않는다
+        assertEquals(100, restOfDay(times, probs, "2026-12-17T09:15")) // 지금 시간은 센다
+        assertNull(restOfDay(times, probs, "2026-12-19T09:00"))
+    }
+}
+
+class WatchTest {
+    private val now = LocalDateTime.of(2026, 12, 17, 15, 0)
+
+    @Test fun watchChecksItsInputSchedulesAndUndoes() = runBlocking {
+        val watched = mutableListOf<Watch>()
+        var said = ""
+        val screen = object : Screen {
+            override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) {}
+            override fun notice(text: String, undo: (suspend () -> Unit)?) { said = text; undoHolder = undo }
+            var undoHolder: (suspend () -> Unit)? = null
+        }
+        val phone = object : Phone {
+            override suspend fun events(from: LocalDateTime, to: LocalDateTime) = emptyList<Event>()
+            override suspend fun addEvent(event: Event, private: Boolean) = null
+            override suspend fun deleteEvent(id: Long) {}
+            override suspend fun watch(w: Watch) { watched += w }
+            override suspend fun unwatch(id: Long) { watched.removeAll { it.id == id } }
+        }
+        val gate = Gate(tools(phone, screen) { now }) { _, _ -> false }
+        assertTrue(gate.execute("watch", """{"what":"날씨","at":"2026-12-17T14:00","place":"서울역"}""").contains("지금보다 뒤"))
+        assertTrue(gate.execute("watch", """{"what":"날씨","at":"2026-12-17T18:00","place":""}""").contains("place"))
+        assertTrue(gate.execute("watch", """{"what":"걸음","at":"2026-12-30T18:00"}""").contains("7일 안"))
+        assertTrue(gate.execute("watch", """{"what":"기분","at":"2026-12-17T18:00"}""").contains("what"))
+        assertTrue(watched.isEmpty())
+
+        gate.execute("watch", """{"what":"날씨","at":"2026-12-17T18:00","place":"서울역"}""")
+        assertEquals("오늘(목) 18:00에 서울역 날씨를 보고 알려 드릴게요", said)
+        gate.execute("watch", """{"what":"걸음","at":"2026-12-17T20:00"}""")
+        assertEquals(listOf("날씨" to 0, "걸음" to 10_000), watched.map { it.what to it.goal })
+        screen.undoHolder!!.invoke() // 걸음 알려 주기를 되돌린다
+        assertEquals(listOf("날씨"), watched.map { it.what })
+    }
+
+    @Test fun watchTextTellsWeatherAndOnlyMissedSteps() {
+        val f = Forecast(4.4, 1.0, 2, listOf(DayWeather(now.toLocalDate(), 55, 5.0, 1.2, 10)))
+        assertEquals("서울역 날씨" to "지금 구름 조금 4° · 이따 비 10% · 최저 1°", watchText(Watch(1, "날씨", now, "서울역"), f, null))
+        assertEquals("오늘 걸음" to "지금 6,200보예요. 목표 10,000보까지 3,800보 남았어요.", watchText(Watch(2, "걸음", now, goal = 10_000), null, 6_200))
+        assertNull(watchText(Watch(3, "걸음", now, goal = 10_000), null, 12_000))
+        assertEquals("날씨를 읽지 못했어요. 앱에서 다시 물어봐 주세요.", watchText(Watch(4, "날씨", now, "서울역"), null, null)!!.second)
     }
 }

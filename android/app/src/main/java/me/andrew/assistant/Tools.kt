@@ -33,9 +33,12 @@ data class Found(val title: String, val text: String, val link: String, val time
 /** 카카오 T를 그 좌표를 목적지로 넣은 채로 여는 주소. 탑승 위치 확인 화면에서 멈춘다 (2026-12-10 확인). 부르는 주소가 아니다. */
 fun taxiUri(lat: Double, lon: Double) = "kakaot://taxi/set?dest_lat=$lat&dest_lng=$lon&ref=assistant"
 
+/** 나중에 휴대폰이 확인해 알릴 것. [what]은 "날씨"(그 장소의 예보) 또는 "걸음"(오늘 걸음이 [goal]보다 적을 때만). */
+data class Watch(val id: Long, val what: String, val at: LocalDateTime, val place: String = "", val goal: Int = 0)
+
 /** 하루 날씨. [rain]은 비 올 확률(%). */
 data class DayWeather(val day: LocalDate, val code: Int, val max: Double, val min: Double, val rain: Int)
-/** 날씨 예보: 지금 기온과 체감, 날씨 코드(WMO), 오늘부터 7일. */
+/** 날씨 예보: 지금 기온과 체감, 날씨 코드(WMO), 오늘부터 7일. 오늘의 [DayWeather.rain]은 지금부터 남은 시간의 비 올 확률이다 ([restOfDay]). */
 data class Forecast(val temp: Double, val feels: Double, val code: Int, val days: List<DayWeather>)
 
 /** 휴대폰이 할 수 있는 일. 실제는 [AndroidPhone], 테스트에서는 가짜. 권한이 없으면 [Denied]를 던진다. */
@@ -70,6 +73,9 @@ interface Phone {
     suspend fun forecast(lat: Double, lon: Double): Forecast = throw UnsupportedOperationException()
     /** 네이버 검색. [kind]는 web, news, local, blog. 열쇠가 없으면 UnsupportedOperationException. */
     suspend fun search(query: String, kind: String): List<Found> = throw UnsupportedOperationException()
+    /** 나중에 확인해 알릴 것을 예약한다 ([Watch]). 알림 권한(걸음이면 백그라운드 건강 기록도)을 이때 묻는다. */
+    suspend fun watch(w: Watch): Unit = throw UnsupportedOperationException()
+    suspend fun unwatch(id: Long): Unit = throw UnsupportedOperationException()
     /** 카카오 T를 목적지를 넣은 채로 연다 ([taxiUri]). 택시를 부르지 않는다. 앱이 없으면 false. */
     suspend fun taxi(lat: Double, lon: Double): Boolean = throw UnsupportedOperationException()
 }
@@ -131,8 +137,8 @@ fun weatherCard(place: String, f: Forecast, day: LocalDate, today: LocalDate): P
     val d = f.days.firstOrNull { it.day == day } ?: f.days.first()
     val next = f.days.filter { it.day.isAfter(d.day) }.take(2).map { "${dayText(it.day, today)} ${weatherName(it.code)} ${deg(it.max)}/${deg(it.min)}" }
     return if (d.day == today) {
-        detail("weather", "$place · 지금", deg(f.temp), listOf("${weatherName(f.code)} · 체감 ${deg(f.feels)}", "오늘 최고 ${deg(d.max)} · 최저 ${deg(d.min)} · 비 ${d.rain}%") + next) to
-            "$place 지금 ${weatherName(f.code)}, ${spoken(f.temp)}예요 (체감 ${spoken(f.feels)}). 오늘 최고 ${spoken(d.max)}, 최저 ${spoken(d.min)}, 비 올 확률 ${d.rain}%예요."
+        detail("weather", "$place · 지금", deg(f.temp), listOf("${weatherName(f.code)} · 체감 ${deg(f.feels)}", "오늘 최고 ${deg(d.max)} · 최저 ${deg(d.min)} · 이따 비 ${d.rain}%") + next) to
+            "$place 지금 ${weatherName(f.code)}, ${spoken(f.temp)}예요 (체감 ${spoken(f.feels)}). 오늘 최고 ${spoken(d.max)}, 최저 ${spoken(d.min)}, 남은 시간 비 올 확률 ${d.rain}%예요."
     } else {
         detail("weather", "$place · ${dayText(d.day, today)}", "${deg(d.max)} / ${deg(d.min)}", listOf(weatherName(d.code), "비 올 확률 ${d.rain}%") + next) to
             "$place ${dayText(d.day, today)} ${weatherName(d.code)}, 최고 ${spoken(d.max)}, 최저 ${spoken(d.min)}, 비 올 확률 ${d.rain}%예요."
@@ -559,6 +565,41 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
             }))
             JSONObject().put("summary", "타이머 ${spanText(seconds.toLong())}를 시작했어요. ${clock(ends)}에 울려요.")
                 .put("say", "카드로 보여 줬습니다. summary대로 해요체 한 문장으로 답하세요.").toString()
+        },
+    ),
+    Tool(
+        name = "watch",
+        tier = 1,
+        description = "정한 시각에 휴대폰이 날씨나 오늘 걸음을 다시 확인해 알림으로 알려 준다. 걸음은 목표보다 적을 때만 알린다.",
+        params = schema(
+            "what" to JSONObject().put("type", "string").put("enum", JSONArray(listOf("날씨", "걸음"))),
+            "at" to text("확인할 현지 시각 2026-11-28T18:00"),
+            "place" to text("날씨를 볼 장소. 걸음이면 빈 문자열"),
+            "goal" to JSONObject().put("type", "integer").put("description", "걸음 목표. 말이 없으면 10000"),
+            optional = setOf("place", "goal"),
+        ),
+        validate = { input ->
+            val at = localTime(input.optString("at"))
+            val what = input.optString("what")
+            when {
+                what !in setOf("날씨", "걸음") -> "what은 날씨 또는 걸음이어야 합니다"
+                at == null -> "at은 2026-11-28T18:00 형식이어야 합니다"
+                !at.isAfter(now()) -> "at은 지금보다 뒤여야 합니다"
+                at.isAfter(now().plusDays(7)) -> "at은 7일 안이어야 합니다"
+                what == "날씨" && input.optString("place").trim().length !in 1..40 -> "날씨는 place(1~40자)가 있어야 합니다"
+                what == "걸음" && input.optInt("goal", 10_000) !in 1_000..100_000 -> "goal은 1000~100000이어야 합니다"
+                else -> null
+            }
+        },
+        run = { input ->
+            val at = localTime(input.getString("at"))!!
+            val what = input.getString("what")
+            val w = Watch(System.currentTimeMillis(), what, at, input.optString("place").trim(), if (what == "걸음") input.optInt("goal", 10_000) else 0)
+            phone.watch(w)
+            val day = dayText(at.toLocalDate(), now().toLocalDate())
+            val text = if (what == "날씨") "$day ${clock(at)}에 ${w.place} 날씨를 보고 알려 드릴게요" else "$day ${clock(at)}에 걸음이 ${"%,d".format(w.goal)}보보다 적으면 알려 드릴게요"
+            screen.notice(text) { phone.unwatch(w.id) }
+            JSONObject().put("summary", "$text.").put("say", "summary대로 해요체 한 문장으로 답하세요.").toString()
         },
     ),
     Tool(
@@ -1133,5 +1174,27 @@ fun nextSteps(surface: JSONObject): List<Pair<String, String>> {
         }
         "HealthCard" -> if ((c.optJSONArray("days")?.length() ?: 0) == 1) listOf("이번 주는?" to "이번 주 건강 기록 보여 줘") else emptyList()
         else -> emptyList()
+    }
+}
+
+/**
+ * 오늘 남은 시간(지금 시각의 시간부터 자정 전까지)의 가장 높은 비 올 확률. 하루 값은 지나간 아침 비까지 세어
+ * 오후에 "비 100%"로 보였다 (2026-12-17). [times]는 Open-Meteo hourly의 "2026-12-17T15:00", [now]는 current의 시각. 남은 시간이 없으면 null.
+ */
+fun restOfDay(times: List<String>, probs: List<Int>, now: String): Int? {
+    val hour = now.take(13) // "2026-12-17T16"
+    return times.indices.filter { times[it].take(10) == now.take(10) && times[it].take(13) >= hour }.mapNotNull { probs.getOrNull(it) }.maxOrNull()
+}
+
+/** 예약한 확인 시각에 보낼 알림 (제목, 내용). 걸음이 목표를 채웠으면 null (알리지 않는다). 읽지 못한 것은 못 읽었다고 알린다. */
+fun watchText(w: Watch, forecast: Forecast?, steps: Long?): Pair<String, String>? = when (w.what) {
+    "날씨" -> "${w.place} 날씨" to (forecast?.let { f ->
+        val d = f.days.firstOrNull()
+        "지금 ${weatherName(f.code)} ${Math.round(f.temp)}°" + (d?.let { " · 이따 비 ${it.rain}% · 최저 ${Math.round(it.min)}°" } ?: "")
+    } ?: "날씨를 읽지 못했어요. 앱에서 다시 물어봐 주세요.")
+    else -> when {
+        steps == null || steps < 0 -> "오늘 걸음" to "걸음 기록을 읽지 못했어요."
+        steps >= w.goal -> null
+        else -> "오늘 걸음" to "지금 ${"%,d".format(steps)}보예요. 목표 ${"%,d".format(w.goal)}보까지 ${"%,d".format(w.goal - steps)}보 남았어요."
     }
 }

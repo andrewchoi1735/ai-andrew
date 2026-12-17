@@ -90,13 +90,74 @@ object Morning {
     private const val CHANNEL = "morning"
 }
 
-/** 아침 알림 시각, 휴대폰을 다시 켰을 때, 앱을 새로 깔았을 때 불린다. 알림을 보내고 다음 날을 다시 예약한다. */
+/**
+ * 나중에 확인해 알리기(`watch` 도구). 휴대폰의 `settings`에 JSON으로 두고(P3) 시각마다 [MorningReceiver]를 깨운다.
+ * 아침 알림처럼 정확한 알람 권한 없이 5분 창으로 예약한다. 휴대폰을 다시 켜면 남은 것을 다시 예약한다.
+ */
+object Watches {
+    const val CHECK = "me.andrew.assistant.WATCH"
+    private const val CHANNEL = "watch"
+
+    private fun all(context: Context): List<Watch> = runCatching {
+        val a = org.json.JSONArray(settings(context).getString("watches", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Watch(it.getLong("id"), it.getString("what"), LocalDateTime.parse(it.getString("at")), it.optString("place"), it.optInt("goal")) }
+    }.getOrDefault(emptyList())
+
+    private fun save(context: Context, list: List<Watch>) = settings(context).edit().putString(
+        "watches",
+        org.json.JSONArray(list.map { org.json.JSONObject().put("id", it.id).put("what", it.what).put("at", it.at.toString()).put("place", it.place).put("goal", it.goal) }).toString(),
+    ).apply()
+
+    private fun pending(context: Context, id: Long) = PendingIntent.getBroadcast(
+        context, 0, Intent(context, MorningReceiver::class.java).setAction(CHECK).setData(android.net.Uri.parse("watch:$id")).putExtra("id", id),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    fun add(context: Context, w: Watch) {
+        save(context, all(context) + w)
+        schedule(context)
+    }
+
+    fun remove(context: Context, id: Long) {
+        context.getSystemService(AlarmManager::class.java).cancel(pending(context, id))
+        save(context, all(context).filter { it.id != id })
+    }
+
+    /** 남은 것을 모두 다시 예약한다. 휴대폰이 꺼져 있어 지난 것은 바로 온다. */
+    fun schedule(context: Context) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        all(context).forEach { alarms.setWindow(AlarmManager.RTC_WAKEUP, it.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), 5 * 60_000L, pending(context, it.id)) }
+    }
+
+    /** 그 시각이 됐다: 확인하고 알린 뒤 지운다. */
+    suspend fun check(context: Context, id: Long) {
+        val w = all(context).firstOrNull { it.id == id } ?: return
+        save(context, all(context).filter { it.id != id })
+        val phone = quietPhone(context)
+        val forecast = if (w.what == "날씨") runCatching { phone.geocode(w.place)?.let { phone.forecast(it.lat, it.lon) } }.getOrNull() else null
+        val steps = if (w.what == "걸음") runCatching { phone.health(LocalDateTime.now().toLocalDate()).steps }.getOrNull() else null
+        val (title, body) = watchText(w, forecast, steps) ?: return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "알려 주기", NotificationManager.IMPORTANCE_DEFAULT))
+        if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED) return
+        manager.notify(
+            (id % 100_000).toInt() + 100,
+            Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_spark).setColor(0xFF1F7F5C.toInt())
+                .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
+                .setContentIntent(openApp(context, listen = false)).setAutoCancel(true).build(),
+        )
+    }
+}
+
+/** 아침 알림 시각, 알려 주기 시각, 휴대폰을 다시 켰을 때, 앱을 새로 깔았을 때 불린다. 알림을 보내고 다음 것을 다시 예약한다. */
 class MorningReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val done = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (intent.action == Morning.RING) Morning.notify(context)
+                if (intent.action == Watches.CHECK) Watches.check(context, intent.getLongExtra("id", -1))
+                else Watches.schedule(context)
                 Morning.schedule(context)
                 Widget.refresh(context)
             } finally {

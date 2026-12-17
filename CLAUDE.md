@@ -85,6 +85,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (Ternary Bonsai 2.5 27B,
 | `weather` | 0 | `place` (선택, 비우면 지금 위치), `day` (선택, 오늘~6일 뒤) | Open-Meteo 예보를 `DetailCard`(weather)로. 인터넷으로는 소수점 한 자리로 줄인 좌표만 나간다(P3 예외). 요약 글은 앱이 만든다. 카드에 삼성 날씨 앱을 여는 버튼(그 앱은 데이터를 열어 주지 않는다) |
 | `search` | 0 | `query` (1~50자, 개인 정보를 넣지 않는다), `kind` (선택: 웹·뉴스·장소·블로그. 백과는 전문 용어 사전뿐이라 뺐다) | 네이버 검색(NAVER API HUB `naverapihub.apigw.ntruss.com/search/v1/{webkr,news,local,blog}`, 헤더 `X-NCP-APIGW-API-KEY-ID`·`X-NCP-APIGW-API-KEY`) 결과를 `ListCard`(search, 제목에 검색어)로. 모델에는 5개까지와 "바깥 글" note (P5). 열쇠는 네이버 클라우드 콘솔의 API HUB Application에서 받아 맥의 `~/.config/bonsai/naver` (첫 줄 Client ID, 둘째 줄 Secret)에 두면 `keys.sh`가 모델 열쇠와 함께 휴대폰에 넣는다. 없으면 검색만 안 된다 |
 | `date_calc` | 0 | `days` (오늘부터 며칠 뒤, 전이면 음수) 또는 `date` (그날, 둘 중 하나만) | 앱이 센 날짜와 요일을 `DetailCard`(date)로. `days`면 기념일 셈(오늘을 1일째)도 한 줄. `date`면 D-숫자. 모델은 날짜를 직접 세면 틀린다 (100일 뒤를 2월 5일로) |
+| `watch` | 1 | `what` (날씨·걸음), `at` (확인할 현지 시각, 7일 안), `place` (날씨면 1~40자), `goal` (걸음 목표, 비우면 10000) | 그 시각에 휴대폰이 맥 없이 확인해 알림으로 알린다: 날씨는 그 장소의 지금 날씨·남은 시간 비 확률·최저, 걸음은 목표보다 적을 때만. 휴대폰의 `settings`에 두고 아침 알림처럼 5분 창으로 예약한다. 알림 한 줄(`notice`)과 되돌리기(예약 지우기). 알림 권한(걸음이면 백그라운드 건강 기록도)을 이때 묻는다 |
 | `translate` | 0 | `original`, `translated` (1~1000자), `from`, `to` (언어 코드) | `TranslateCard`. 번역은 모델이 하고 앱은 보여 주고 읽는다 |
 | `call` | 2 | `number` | 승인 카드를 민 뒤에만 건다 (`ACTION_CALL`) |
 
