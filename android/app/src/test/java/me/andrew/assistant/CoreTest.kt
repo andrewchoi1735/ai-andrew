@@ -409,6 +409,7 @@ class PeopleTest {
         // 승인 카드에는 실행할 내용이 그대로 보인다
         assertEquals(Approval("문자 보내기", "엄마", "01012345678", "곧 도착해요", true), shown[0])
         assertEquals(Approval("전화 걸기", "엄마", "01012345678", null, true), shown[1])
+        assertEquals(listOf("엄마에게 문자를 보낼까요?", "엄마에게 전화를 걸까요?"), shown.map { it.question })
         Gate(all) { _, _ -> true }.execute("sms_send", """{"number":"010-1234-5678","text":"곧 도착해요"}""")
         assertEquals(listOf("01012345678:곧 도착해요"), sent)
     }
@@ -892,6 +893,7 @@ class AgenticTest {
         assertEquals("1시간 30분 뒤 필라테스 · 역삼 스튜디오", all[0].text)
         assertEquals(listOf(Step("가는 길", "ask", "역삼 스튜디오 가는 길 알려 줘"), Step("30분 전 알람", "alarm", "20:00", "필라테스 30분 전")), all[0].steps)
         assertEquals("내일 10:30 치과", all[1].text)
+        assertEquals(listOf(true, false), all.map { it.soon }) // 곧 있을 일정만 첫 화면에서 일정 카드 아래로 간다
         assertEquals("09:30", all[1].steps.single().value)
         val noEvents = nudges(emptyList(), calls, now)
         assertEquals("준호 전화를 못 받았어요 · 18:00", noEvents.single().text)

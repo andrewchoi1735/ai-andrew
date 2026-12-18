@@ -222,7 +222,10 @@ private val otpWords = Regex("인증|확인\\s*번호|승인\\s*번호|비밀번
 fun masked(body: String): String = if (otpWords.containsMatchIn(body)) body.replace(Regex("\\d{4,8}"), "●●●●") else body
 
 /** 승인 카드에 보일 것. 실행할 입력 그대로 앱이 만든다. 모델의 말로 만들지 않는다 (P1). */
-data class Approval(val action: String, val who: String, val number: String, val text: String?, val known: Boolean)
+data class Approval(val action: String, val who: String, val number: String, val text: String?, val known: Boolean) {
+    /** 카드 제목이자 읽어 주는 말: "엄마에게 문자를 보낼까요?" */
+    val question get() = if (text != null) "${who}에게 문자를 보낼까요?" else "${who}에게 전화를 걸까요?"
+}
 
 /** 2등급 도구의 입력을 승인 카드 내용으로. 게이트가 validate를 통과시킨 입력만 온다. */
 suspend fun approval(tool: String, input: JSONObject, phone: Phone): Approval {
@@ -1124,7 +1127,8 @@ fun doneText(doing: String): String? {
  * 첫 화면의 "먼저 챙겨 주기" 한 줄과 버튼. 앱이 이미 읽은 일정과 통화로 만들고 모델을 부르지 않는다 (맥이 꺼져도 뜬다).
  * 버튼: ask는 그 말로 묻고, alarm은 게이트로 alarm_set (value는 HH:MM, note는 알람 이름), dial·sms는 다이얼·문자 쓰기 화면만 연다.
  */
-data class Nudge(val text: String, val steps: List<Step>)
+/** [soon]이면 3시간 안의 다음 일정: 첫 화면의 일정 카드에 이미 보여서 버튼만 카드 바로 위에 붙인다. */
+data class Nudge(val text: String, val steps: List<Step>, val soon: Boolean = false)
 data class Step(val label: String, val kind: String, val value: String, val note: String = "")
 
 fun nudges(events: List<Event>, calls: List<Call>, now: LocalDateTime): List<Nudge> {
@@ -1139,6 +1143,7 @@ fun nudges(events: List<Event>, calls: List<Call>, now: LocalDateTime): List<Nud
                 Step("가는 길", "ask", "${e.place} 가는 길 알려 줘").takeIf { e.place.isNotBlank() },
                 Step("30분 전 알람", "alarm", clockOf(alarm), "${e.title.take(20)} 30분 전").takeIf { alarm.isAfter(now.plusMinutes(5)) },
             ),
+            soon = true,
         )
     }
     // 저녁에 보는 내일 아침 첫 일정: 한 시간 전 알람

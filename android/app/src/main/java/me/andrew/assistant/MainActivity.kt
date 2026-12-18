@@ -503,10 +503,10 @@ class MainActivity : ComponentActivity() {
                 val answer = CompletableDeferred<Boolean>()
                 var id = -1
                 add { id = it; Item.Ask(it, approval, answer) }
-                if (voice) speak("${approval.who}에게 ${approval.action.removeSuffix(" 보내기").removeSuffix(" 걸기")}를 ${if (tool.name == "call") "걸까요" else "보낼까요"}? 화면에서 밀어서 승인해 주세요.")
+                if (voice) speak("${approval.question} 화면에서 끝까지 밀어 주세요.")
                 val ok = answer.await()
                 val i = items.indexOfFirst { it.id == id }
-                if (i >= 0) items[i] = Item.Ask(id, approval, null, if (ok) "승인했어요" else "취소했어요")
+                if (i >= 0) items[i] = Item.Ask(id, approval, null, if (ok) "✓ 승인했어요" else if (approval.text != null) "취소했어요. 보내지 않았어요." else "취소했어요. 걸지 않았어요.")
                 ok
             }
             val ban = assets.open("cjk-tokens.json").bufferedReader().use { it.readText() }
@@ -813,7 +813,7 @@ class MainActivity : ComponentActivity() {
                                     item.text, fresh,
                                     // 길게 누르면 복사 (안드로이드가 복사했다고 알려 준다)
                                     Modifier.padding(end = 24.dp).pointerInput(item.id) { detectTapGestures(onLongPress = { copy(item.text) }) },
-                                    MaterialTheme.typography.bodyLarge,
+                                    MaterialTheme.typography.bodyLarge.phrase,
                                     live = item.live,
                                 )
                             }
@@ -1033,11 +1033,21 @@ private fun Home(
                     modifier = Modifier.padding(top = 6.dp).rise(delayMs = 120),
                     night = now.hour >= 23 || now.hour < 5,
                 )
-                if (nudged.isNotEmpty()) {
+                // 곧 있을 일정은 일정 카드에 이미 있다: 같은 일정을 두 번 쓰지 않고 버튼만 카드 바로 위에 (아래에 두면 화면 밖으로 밀렸다)
+                val soon = if (today != null) nudged.firstOrNull { it.soon } else null
+                val rest = nudged - setOfNotNull(soon)
+                if (rest.isNotEmpty()) {
                     val shape = RoundedCornerShape(20.dp)
                     Column(Modifier.padding(top = 12.dp).rise(delayMs = 220).fillMaxWidth().clip(shape).background(colors.surfaceContainerLow).border(1.dp, colors.outlineVariant, shape)) {
-                        nudged.forEachIndexed { i, n -> if (i > 0) Line(); NudgeRow(n, onStep) }
+                        rest.forEachIndexed { i, n -> if (i > 0) Line(); NudgeRow(n, onStep) }
                     }
+                }
+                if (soon != null && soon.steps.isNotEmpty()) Row(
+                    Modifier.fillMaxWidth().padding(top = 14.dp, start = 4.dp).rise(delayMs = 260),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("다음 일정", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    soon.steps.forEach { StepChip(it, onStep) }
                 }
                 if (today != null) Box(Modifier.padding(top = 12.dp).rise(delayMs = 280)) { SurfaceView(today, listen = { listen(today) }) }
             }
@@ -1175,7 +1185,7 @@ private fun Mine(text: String, photo: String? = null) {
                 .clip(shape)
                 .background(MintSoft)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.phrase,
         )
     }
 }
@@ -1225,17 +1235,16 @@ private fun NudgeRow(n: Nudge, onStep: (Step) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(head, style = MaterialTheme.typography.bodyLarge.phrase)
         if (rest.isNotEmpty()) Text(rest, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.phrase, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            n.steps.forEach { step ->
-                Text(
-                    step.label,
-                    Modifier.clip(RoundedCornerShape(50)).background(MintSoft).press(onClick = { onStep(step) }).padding(horizontal = 14.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.labelLarge, color = Mint,
-                )
-            }
-        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { n.steps.forEach { StepChip(it, onStep) } }
     }
 }
+
+@Composable
+private fun StepChip(step: Step, onStep: (Step) -> Unit) = Text(
+    step.label,
+    Modifier.clip(RoundedCornerShape(50)).background(MintSoft).press(onClick = { onStep(step) }).padding(horizontal = 14.dp, vertical = 8.dp),
+    style = MaterialTheme.typography.labelLarge, color = Mint,
+)
 
 @Composable
 private fun NoticeRow(item: Item.Notice, undo: (() -> Unit)?) {
@@ -1458,37 +1467,46 @@ private fun ApprovalCard(item: Item.Ask) {
             .border(if (open) 2.dp else 1.dp, if (open) Mint else colors.outlineVariant, shape)
             .padding(18.dp),
     ) {
-        Hud(if (open) "확인이 필요해요" else "확인 끝", if (open) Mint else colors.onSurfaceVariant)
-        Text(a.action, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Hud("받는 사람", colors.onSurfaceVariant, Modifier.widthIn(min = 64.dp).padding(end = 8.dp)) // 큰 글씨에서도 한 줄로
-            Column {
-                Text(a.who, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                if (a.known) Text(a.number, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                else Text("연락처에 없는 번호예요", style = MaterialTheme.typography.bodySmall, color = colors.error)
+        // 처음 보는 사람도 읽히게 (2026-12-18): 묻는 한 문장, 받는 사람 한 줄, 보낼 내용 말풍선, 밀기. 영문 꼬리표·"받는 사람" 같은 칸 이름은 뺐다
+        Text(a.question, style = MaterialTheme.typography.titleLarge.phrase, fontWeight = FontWeight.Bold)
+        Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(if (a.known) MintSoft else colors.errorContainer),
+                contentAlignment = Alignment.Center,
+            ) { Text(if (a.known) a.who.take(1) else "?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = if (a.known) Mint else colors.error) }
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(a.who, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                if (a.known) Text(android.telephony.PhoneNumberUtils.formatNumber(a.number, "KR") ?: a.number, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                else Text("연락처에 없는 번호예요. 번호가 맞는지 봐 주세요.", style = MaterialTheme.typography.bodySmall.phrase, color = colors.error)
             }
         }
         if (a.text != null) {
+            Text("보낼 내용", Modifier.padding(top = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+            // 내 말풍선과 같은 모양: 내가 보내는 글
             Text(
                 a.text,
                 Modifier
-                    .padding(top = 12.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.surfaceContainerHigh)
-                    .padding(14.dp),
-                style = MaterialTheme.typography.bodyLarge,
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp))
+                    .background(MintSoft)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyLarge.phrase,
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
         val answer = item.answer
         if (answer != null) {
             Slide(if (a.text != null) "밀어서 보내기" else "밀어서 전화 걸기") { answer.complete(true) }
+            Text(
+                if (a.text != null) "끝까지 밀어야 보내져요. 그 전에는 보내지 않아요." else "끝까지 밀어야 걸려요. 그 전에는 걸지 않아요.",
+                Modifier.fillMaxWidth().padding(top = 8.dp), style = MaterialTheme.typography.bodySmall.phrase,
+                color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
             TextButton(onClick = { answer.complete(false) }, Modifier.align(Alignment.CenterHorizontally)) {
                 Text("취소", color = colors.onSurfaceVariant)
             }
         } else {
-            Text(item.result ?: "", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Text(item.result ?: "", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = if (item.result?.startsWith("✓") == true) Mint else colors.onSurfaceVariant)
         }
     }
 }
