@@ -123,6 +123,9 @@ import java.util.Locale
 
 // 밝은 바탕에 부드러운 민트 한 색. 누구나 무난하게 (2026-12-17 시안).
 private val Paper = Color(0xFFF7F8F5)
+/** 한국어도 낱말 중간에서 줄을 바꾸지 않게: "알려 드\n려요", "국\n숫집"처럼 끊겼다. Phrase는 글의 언어가 한국어일 때만 먹어서(휴대폰 언어가 영어면 그대로 끊긴다) 언어를 같이 정한다. */
+private val androidx.compose.ui.text.TextStyle.phrase get() = copy(lineBreak = Phrase, localeList = androidx.compose.ui.text.intl.LocaleList("ko-KR"))
+private val Phrase = androidx.compose.ui.text.style.LineBreak(androidx.compose.ui.text.style.LineBreak.Strategy.HighQuality, androidx.compose.ui.text.style.LineBreak.Strictness.Normal, androidx.compose.ui.text.style.LineBreak.WordBreak.Phrase)
 private val Mint = Color(0xFF1F7F5C) // 글자와 버튼. 흰 글자와 대비 4.9:1
 private val MintSoft = Color(0xFFE3F5EC)
 private val Bright = lightColorScheme(
@@ -733,7 +736,7 @@ class MainActivity : ComponentActivity() {
             if (online == false && !browsing) Offline { online = null; checks++ }
             BackHandler(guiding) { guiding = false }
             if (guiding) {
-                Guide(Modifier.weight(1f), ask = { guiding = false; send(it) }, shoot = { prompt -> guiding = false; autoAsk = prompt; shoot() })
+                Guide(Modifier.weight(1f), onBack = { guiding = false }, ask = { guiding = false; send(it) }, shoot = { prompt -> guiding = false; autoAsk = prompt; shoot() })
             } else if (browsing && setting) {
                 Settings(Modifier.weight(1f), memory, onBack = { setting = false }, notices = {
                     Daily("아침 브리핑", "매일 아침 오늘 일정과 잠, 걸음을 알려 드려요.", 7 * 60 + 30, Morning.minutes(applicationContext), onChange = { minutes ->
@@ -975,7 +978,7 @@ private fun Offline(retry: () -> Unit) {
         Pet(Mood.Sleep, size = 44.dp)
         Column(Modifier.weight(1f).padding(start = 8.dp, top = 10.dp, bottom = 10.dp)) {
             Text("맥에 닿지 않아 잠깐 졸고 있어요", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Text("타이머, 알람, 오늘 일정은 그래도 할 수 있어요. 휴대폰의 Tailscale과 맥의 서버를 확인해 주세요.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text("타이머, 알람, 오늘 일정은 그래도 할 수 있어요. 휴대폰의 Tailscale과 맥의 서버를 확인해 주세요.", style = MaterialTheme.typography.bodySmall.phrase, color = colors.onSurfaceVariant)
         }
         TextButton(onClick = retry) { Text("다시 시도", color = Mint) }
     }
@@ -1020,28 +1023,23 @@ private fun Home(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(
-                    Modifier
-                        .rise()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(colors.surfaceContainerLow)
-                        .border(1.dp, colors.outlineVariant, RoundedCornerShape(20.dp))
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Typewriter(greeting, play = true, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                    Text(line, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                }
+                // 상자를 줄였다 (2026-12-18): 인사는 상자 없이 글로, 챙길 것은 카드 하나에 모은다
+                Typewriter(greeting, play = true, modifier = Modifier.rise(), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                Text(line, Modifier.padding(top = 2.dp).rise(), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 LivelyPet(
                     when { online == false -> Mood.Sleep; hearing -> Mood.Listen; else -> Mood.Idle },
-                    size = when { compact -> 104.dp; today == null -> 168.dp; else -> 136.dp },
+                    size = when { compact -> 104.dp; today == null && nudged.isEmpty() -> 168.dp; else -> 128.dp },
                     onTalk = { hearing = true; talk() },
                     modifier = Modifier.padding(top = 6.dp).rise(delayMs = 120),
                     night = now.hour >= 23 || now.hour < 5,
                 )
-                Text("길게 누르면 말로 물어봐요", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                nudged.forEachIndexed { i, n -> NudgeRow(n, onStep, Modifier.padding(top = if (i == 0) 16.dp else 8.dp).rise(delayMs = 220 + i * 60)) }
-                if (today != null) Box(Modifier.padding(top = 18.dp).rise(delayMs = 280)) { SurfaceView(today, listen = { listen(today) }) }
+                if (nudged.isNotEmpty()) {
+                    val shape = RoundedCornerShape(20.dp)
+                    Column(Modifier.padding(top = 12.dp).rise(delayMs = 220).fillMaxWidth().clip(shape).background(colors.surfaceContainerLow).border(1.dp, colors.outlineVariant, shape)) {
+                        nudged.forEachIndexed { i, n -> if (i > 0) Line(); NudgeRow(n, onStep) }
+                    }
+                }
+                if (today != null) Box(Modifier.padding(top = 12.dp).rise(delayMs = 280)) { SurfaceView(today, listen = { listen(today) }) }
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -1049,7 +1047,8 @@ private fun Home(
                 Text("이렇게 말해 보세요", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 Text("더 보기 ›", Modifier.clip(RoundedCornerShape(10.dp)).press(onClick = onGuide).padding(8.dp), style = MaterialTheme.typography.labelLarge, color = colors.primary)
             }
-            if (compact) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 챙길 것이나 일정이 있으면 예시는 옆으로 넘기는 한 줄로 (두 줄이면 일정 카드가 가려졌다)
+            if (compact || today != null || nudged.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 quick.forEachIndexed { i, q -> Example(q.label, Modifier.rise(delayMs = 360 + i * 70)) { if (q.camera) shoot(q.prompt) else ask(q.prompt) } }
             } else androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 quick.forEachIndexed { i, q -> Example(q.label, Modifier.rise(delayMs = 360 + i * 70)) { if (q.camera) shoot(q.prompt) else ask(q.prompt) } }
@@ -1075,46 +1074,33 @@ private fun Example(label: String, modifier: Modifier = Modifier, onClick: () ->
 
 /** 이렇게 써 보세요: 할 수 있는 일을 묶음마다 예시 말로 보여 준다. 누르면 바로 묻는다. */
 @Composable
-private fun Guide(modifier: Modifier, ask: (String) -> Unit, shoot: (String) -> Unit) {
+private fun Guide(modifier: Modifier, onBack: () -> Unit, ask: (String) -> Unit, shoot: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // 설정과 같은 모양: 돌아가기, 큰 제목, 묶음마다 민트 제목과 흰 카드
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
         item {
-            Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Pet(Mood.Happy, size = 88.dp)
-                Column(
-                    Modifier
-                        .padding(start = 10.dp)
-                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 6.dp))
-                        .background(colors.surfaceContainerLow)
-                        .border(1.dp, colors.outlineVariant, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 6.dp))
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
-                    Text("이렇게 써 보세요", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("이런 것들을 도와줄 수 있어요. 말로 하거나 글로 써 보세요. 눌러도 바로 물어봐요.", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            TextButton(onClick = onBack) { Text("‹ 처음으로", color = Mint) }
+            Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("이렇게 써 보세요", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("말로 하거나 글로 써 보세요. 아래 말을 누르면 바로 물어봐요.", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium.phrase, color = colors.onSurfaceVariant)
                 }
+                Pet(Mood.Happy, size = 72.dp)
             }
         }
         items(guide, key = { it.title }) { section ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colors.surfaceContainerLow)
-                    .border(1.dp, colors.outlineVariant, RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-            ) {
-                Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Group(section.title) {
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     section.examples.forEach { q -> Example(q.label) { if (q.camera) shoot(q.prompt) else ask(q.prompt) } }
                 }
-                section.note?.let { Text(it, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
+                section.note?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), style = MaterialTheme.typography.bodySmall.phrase, color = colors.onSurfaceVariant) }
             }
         }
         item {
             Text(
                 "다른 앱은 열어 주기만 하고 대신 누르지 않아요. 모르는 것은 모른다고 말할게요.",
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surfaceContainerHigh).padding(16.dp),
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                Modifier.padding(start = 8.dp, end = 8.dp, top = 20.dp),
+                style = MaterialTheme.typography.bodySmall.phrase, color = colors.onSurfaceVariant,
             )
         }
     }
@@ -1231,22 +1217,22 @@ private fun StepsRow(steps: List<String>) {
     }
 }
 
-/** 첫 화면의 먼저 챙겨 주기 한 줄: 알아챈 것과 한 번 누르면 되는 버튼. */
+/** 첫 화면의 먼저 챙겨 주기 한 줄: 알아챈 것("48분 뒤 팀 점심 · 회사 앞 국숫집"은 두 줄로)과 그 아래 한 번 누르면 되는 버튼. */
 @Composable
-private fun NudgeRow(n: Nudge, onStep: (Step) -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surfaceContainerLow)
-            .border(1.dp, colors.outlineVariant, RoundedCornerShape(18.dp)).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(n.text, Modifier.weight(1f).padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-        n.steps.forEach { step ->
-            Text(
-                step.label,
-                Modifier.padding(start = 4.dp).clip(RoundedCornerShape(50)).background(MintSoft).press(onClick = { onStep(step) }).padding(horizontal = 12.dp, vertical = 7.dp),
-                style = MaterialTheme.typography.labelLarge, color = Mint,
-            )
+private fun NudgeRow(n: Nudge, onStep: (Step) -> Unit) {
+    val head = n.text.substringBefore(" · ")
+    val rest = n.text.substringAfter(" · ", "")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(head, style = MaterialTheme.typography.bodyLarge.phrase)
+        if (rest.isNotEmpty()) Text(rest, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.phrase, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            n.steps.forEach { step ->
+                Text(
+                    step.label,
+                    Modifier.clip(RoundedCornerShape(50)).background(MintSoft).press(onClick = { onStep(step) }).padding(horizontal = 14.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelLarge, color = Mint,
+                )
+            }
         }
     }
 }
@@ -1644,8 +1630,7 @@ private fun Setting(title: String, about: String? = null, onClick: (() -> Unit)?
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            // 한국어도 낱말 중간에서 줄을 바꾸지 않게 (Phrase): "알려 드\n려요"처럼 끊겼다
-            about?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(lineBreak = androidx.compose.ui.text.style.LineBreak(androidx.compose.ui.text.style.LineBreak.Strategy.HighQuality, androidx.compose.ui.text.style.LineBreak.Strictness.Normal, androidx.compose.ui.text.style.LineBreak.WordBreak.Phrase)), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            about?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.phrase, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Spacer(Modifier.width(12.dp))
         trailing()
