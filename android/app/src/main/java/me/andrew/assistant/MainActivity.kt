@@ -113,6 +113,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -684,6 +685,16 @@ class MainActivity : ComponentActivity() {
             val last = items.size + (if (working || next.isNotEmpty()) 1 else 0) - 1
             if (last >= 0) list.animateScrollToItem(last)
             if (growing > 0) list.scrollBy(10_000f)
+        }
+        // 끝에 붙어 있는 동안은 뒤늦게 자라는 것(타자처럼 찍히는 글, 펼쳐지는 카드)도 따라 내려간다. 위의 따라가기는 줄이 생길 때만 돌아,
+        // 그 뒤에 찍히는 답의 끝이 입력창 뒤에 가려졌다 (2026-12-18 휴대폰). 손으로 올려 보는 중이면 두고, 끝까지 내리면 다시 따라간다.
+        LaunchedEffect(list) {
+            var follow = true
+            launch {
+                list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) follow = false }
+            }
+            launch { snapshotFlow { list.isScrollInProgress }.collect { if (!it && !list.canScrollForward) follow = true } }
+            snapshotFlow { list.canScrollForward }.collect { if (it && follow) list.scrollBy(10_000f) }
         }
         // 첫 화면의 요약: 지금부터 내일 끝까지 읽어 앱이 직접 카드로 만든다. 모델을 부르지 않아 바로 뜬다.
         LaunchedEffect(items.isEmpty() && status == null, demoAsks) {
