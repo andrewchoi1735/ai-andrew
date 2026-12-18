@@ -986,3 +986,11 @@ class RecapTest {
         assertTrue(usedFacts(facts, "내일 날씨 알려 줘", "내일은 맑아요.").isEmpty())
     }
 }
+
+class SettingsTest {
+    @Test fun engineNamesAreShort() {
+        assertEquals("삼성", engineName("Samsung text-to-speech engine"))
+        assertEquals("구글", engineName("Speech Recognition and Synthesis from Google"))
+        assertEquals("eSpeak", engineName("eSpeak"))
+    }
+}

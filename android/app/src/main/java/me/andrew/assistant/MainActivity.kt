@@ -57,6 +57,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -94,6 +95,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
@@ -473,6 +475,8 @@ class MainActivity : ComponentActivity() {
         val list = rememberLazyListState()
         var voice by remember { mutableStateOf(prefs.getBoolean("voice", true)) }
         var browsing by remember { mutableStateOf(false) }
+        /** 대화 목록에서 연 설정 화면. */
+        var setting by remember { mutableStateOf(false) }
         /** 사용 예시 화면(이렇게 써 보세요)을 보는 중. */
         var guiding by remember { mutableStateOf(false) }
         var today by remember { mutableStateOf<JSONObject?>(null) }
@@ -533,6 +537,7 @@ class MainActivity : ComponentActivity() {
             else { backAt = t; android.widget.Toast.makeText(this, "한 번 더 누르면 닫혀요", android.widget.Toast.LENGTH_SHORT).show() }
         }
         BackHandler(enabled = browsing) { browsing = false }
+        BackHandler(enabled = browsing && setting) { setting = false }
 
         fun send(said: String) {
             val picture = photo
@@ -720,7 +725,7 @@ class MainActivity : ComponentActivity() {
                     prefs.edit().putBoolean("voice", voice).apply()
                     if (!voice) tts?.stop()
                 },
-                onList = { if (status == null) { guiding = false; browsing = !browsing } },
+                onList = { if (status == null) { guiding = false; setting = false; browsing = !browsing } },
                 onNew = { if (status == null) { guiding = false; open(null) } },
             )
             // 기다리는 동안 윗줄 아래를 빛이 훑는다
@@ -729,11 +734,9 @@ class MainActivity : ComponentActivity() {
             BackHandler(guiding) { guiding = false }
             if (guiding) {
                 Guide(Modifier.weight(1f), ask = { guiding = false; send(it) }, shoot = { prompt -> guiding = false; autoAsk = prompt; shoot() })
-            } else if (browsing) {
-                Chats(Modifier.weight(1f), memory, chats(), current = file, onOpen = ::open, header = {
-                    MorningSection(
-                        Morning.minutes(applicationContext),
-                        onChange = { minutes ->
+            } else if (browsing && setting) {
+                Settings(Modifier.weight(1f), memory, onBack = { setting = false }, notices = {
+                    Daily("아침 브리핑", "매일 아침 오늘 일정과 잠, 걸음을 알려 드려요.", 7 * 60 + 30, Morning.minutes(applicationContext), onChange = { minutes ->
                             scope.launch {
                                 if (minutes >= 0) {
                                     // 켤 때 묻는다 (P4): 알림, 그리고 앱 밖에서 건강 기록 읽기(거절해도 일정은 온다)
@@ -742,29 +745,30 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Morning.set(applicationContext, minutes)
                             }
-                        },
-                        onTry = { scope.launch(Dispatchers.IO) { Morning.notify(applicationContext) } },
-                        evening = Evening.minutes(applicationContext),
-                        onEvening = { minutes ->
+                        }, onTry = { scope.launch(Dispatchers.IO) { Morning.notify(applicationContext) } })
+                    Line()
+                    Daily("하루 정리", "저녁에 오늘 맡기신 일과 내일 첫 일정을 알려 드려요.", 21 * 60 + 30, Evening.minutes(applicationContext), onChange = { minutes ->
                             scope.launch {
                                 if (minutes >= 0) permit(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS))
                                 Evening.set(applicationContext, minutes)
                             }
-                        },
-                        onTryEvening = { scope.launch(Dispatchers.IO) { Evening.notify(applicationContext, force = true) } },
-                    )
+                        }, onTry = { scope.launch(Dispatchers.IO) { Evening.notify(applicationContext, force = true) } })
+                }, voice = {
                     VoiceSection(
+                        voice, { v -> voice = v; prefs.edit().putBoolean("voice", v).apply(); if (!v) tts?.stop() },
                         engines, prefs.getString("engine", null) ?: tts?.defaultEngine, voices, prefs.getString("voiceName", null) ?: tts?.voice?.name,
                         prefs.getFloat("rate", 1f), ::chooseEngine, ::chooseVoice, ::chooseRate,
                     )
-                }) { f ->
+                })
+            } else if (browsing) {
+                Chats(Modifier.weight(1f), chats(), current = file, onOpen = ::open, onSettings = { setting = true }, onDelete = { f ->
                     f.delete()
                     scope.launch(Dispatchers.IO) { sweepPhotos(File(filesDir, "photos"), dir) } // 그 대화의 사진도 지운다
                     if (f == file) {
                         open(null)
                         browsing = true
                     }
-                }
+                })
             } else if (items.isEmpty() && status == null) {
                 Home(
                     Modifier.weight(1f), today, free, online, nudged, onStep = { step ->
@@ -1118,40 +1122,20 @@ private fun Guide(modifier: Modifier, ask: (String) -> Unit, shoot: (String) -> 
 
 /** 대화 목록. 최근 것이 위. 지우기 전에 한 번 묻는다. */
 @Composable
-private fun Chats(modifier: Modifier, memory: Memory, initial: List<File>, current: File, onOpen: (File) -> Unit, header: @Composable () -> Unit, onDelete: (File) -> Unit) {
+private fun Chats(modifier: Modifier, initial: List<File>, current: File, onOpen: (File) -> Unit, onSettings: () -> Unit, onDelete: (File) -> Unit) {
     val files = remember { initial.toMutableStateList() }
-    val facts = remember { memory.facts.toMutableStateList() }
     val titles = remember { initial.associateWith { f -> load(f)?.items?.firstNotNullOfOrNull { (it as? Item.Said)?.takeIf { s -> s.mine }?.text } ?: "빈 대화" } }
     var doomed by remember { mutableStateOf<File?>(null) }
     val stamp = DateTimeFormatter.ofPattern("M월 d일 HH:mm")
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { header() }
-        // 기억: 모델에 매번 함께 넘기는 사실. 여기서 보고 지운다.
-        item { Hud("기억 ${facts.size}개", modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 6.dp)) }
-        if (facts.isEmpty()) item {
-            Text(
-                "기억한 것이 없어요. \"단골 치과는 서초 연세치과야, 기억해 줘\"처럼 말해 보세요.",
-                Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        items(facts, key = { "m:$it" }) { fact ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, Brush.horizontalGradient(listOf(Mint.copy(alpha = 0.45f), MaterialTheme.colorScheme.outlineVariant)), RoundedCornerShape(16.dp))
-                    .padding(start = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Hud("•")
-                Text(fact, Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp).weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { facts.remove(fact); memory.remove(fact) }) { Text("잊기", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // 설정은 따로 연다: 대화 목록에는 지난 대화만 둔다
+        item {
+            val shape = RoundedCornerShape(20.dp)
+            Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
+                Setting("설정", "알림, 읽어 주기, 기억, 홈 화면 위젯", onClick = onSettings) { Arrow(false) }
             }
         }
-        item { Hud("대화 ${files.size}개", modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 6.dp)) }
+        item { GroupTitle("지난 대화 ${files.size}개") }
         if (files.isEmpty()) item { Text("저장된 대화가 없어요.", Modifier.padding(6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(files, key = { it.name }) { f ->
             val shape = RoundedCornerShape(16.dp)
@@ -1580,34 +1564,153 @@ private fun Slide(label: String, onDone: () -> Unit) {
 }
 
 /** 목소리 고르기: 엔진, 그 엔진의 한국어 목소리, 빠르기. 고르면 그 목소리로 한마디 해 본다. */
+/**
+ * 설정 화면. 처음 쓰는 사람도 알아보게 묶음(알림, 읽어 주기, 기억, 홈 화면)마다 흰 카드 하나, 줄마다 제목·한 줄 설명·오른쪽 조작(스위치, 값, ›).
+ * 자세한 것(받는 시각, 목소리 고르기, 기억 목록)은 켜거나 눌렀을 때만 펼친다.
+ */
 @Composable
-private fun VoiceSection(
+private fun Settings(
+    modifier: Modifier, memory: Memory, onBack: () -> Unit,
+    notices: @Composable ColumnScope.() -> Unit, voice: @Composable ColumnScope.() -> Unit, more: @Composable () -> Unit = {},
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val facts = remember { memory.facts.toMutableStateList() }
+    var showFacts by remember { mutableStateOf(false) }
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
+        item {
+            Column {
+                TextButton(onClick = onBack) { Text("‹ 대화 목록", color = Mint) }
+                Text("설정", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+        }
+        item { Group("알림", notices) }
+        item { Group("읽어 주기", voice) }
+        item {
+            Group("기억") {
+                Setting(
+                    "기억한 것 ${facts.size}개",
+                    if (facts.isEmpty()) "\"단골 치과는 서초 연세치과야, 기억해 줘\"처럼 말하면 기억해요." else "답할 때 참고해요. 틀린 건 지울 수 있어요.",
+                    onClick = if (facts.isEmpty()) null else ({ showFacts = !showFacts }),
+                ) { if (facts.isNotEmpty()) Arrow(showFacts) }
+                AnimatedVisibility(showFacts && facts.isNotEmpty()) {
+                    Column {
+                        facts.forEach { fact ->
+                            Line()
+                            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(fact, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = { facts.remove(fact); memory.remove(fact) }) { Text("지우기", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Group("홈 화면") {
+                Setting("위젯 추가하기", "다음 일정과 마이크 버튼을 홈 화면에 둬요.", onClick = {
+                    // 휴대폰이 "홈 화면에 추가할까요?"를 묻는다. 지원하지 않는 런처면 위젯 목록에서 직접 끌어다 놓는다.
+                    val widgets = android.appwidget.AppWidgetManager.getInstance(context)
+                    if (widgets.isRequestPinAppWidgetSupported) widgets.requestPinAppWidget(android.content.ComponentName(context, Widget::class.java), null, null)
+                }) { Arrow(false) }
+            }
+        }
+        item { more() }
+    }
+}
+
+/** 설정의 묶음: 민트 제목과 흰 카드. */
+@Composable
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Column {
+        GroupTitle(title)
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun GroupTitle(text: String) =
+    Text(text, Modifier.padding(start = 8.dp, top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Mint)
+
+/** 설정 한 줄: 제목, 한 줄 설명(선택), 오른쪽 조작. [onClick]이 있으면 줄 전체를 누를 수 있다. */
+@Composable
+private fun Setting(title: String, about: String? = null, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            // 한국어도 낱말 중간에서 줄을 바꾸지 않게 (Phrase): "알려 드\n려요"처럼 끊겼다
+            about?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall.copy(lineBreak = androidx.compose.ui.text.style.LineBreak(androidx.compose.ui.text.style.LineBreak.Strategy.HighQuality, androidx.compose.ui.text.style.LineBreak.Strictness.Normal, androidx.compose.ui.text.style.LineBreak.WordBreak.Phrase)), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Spacer(Modifier.width(12.dp))
+        trailing()
+    }
+}
+
+@Composable
+private fun Line() = androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+/** 펼치는 줄의 꺾쇠. 펼치면 아래를 본다. */
+@Composable
+private fun Arrow(open: Boolean) =
+    Text("›", Modifier.graphicsLayer { rotationZ = if (open) 90f else 0f }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+private fun Toggle(on: Boolean, onChange: (Boolean) -> Unit) = androidx.compose.material3.Switch(
+    checked = on, onCheckedChange = onChange,
+    colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Mint, checkedThumbColor = Color.White, checkedBorderColor = Mint),
+)
+
+/** 읽어 주기: 켜고 끄기(윗줄 스피커와 같은 값), 빠르기, 목소리 고르기(눌러서 펼침). */
+@Composable
+private fun ColumnScope.VoiceSection(
+    on: Boolean, onOn: (Boolean) -> Unit,
     engines: List<Pair<String, String>>, engine: String?, voices: List<String>, voice: String?, rate: Float,
     onEngine: (String) -> Unit, onVoice: (String) -> Unit, onRate: (Float) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     // 고른 것은 화면에서 바로 표시한다. 저장은 onEngine·onVoice·onRate가 한다.
     var pickedEngine by remember { mutableStateOf(engine) }
     var pickedVoice by remember { mutableStateOf(voice) }
     var pickedRate by remember { mutableStateOf(rate) }
-    @Composable
-    fun Chip(label: String, on: Boolean, onClick: () -> Unit) = Pill(label, on, onClick)
-    Column(Modifier.padding(horizontal = 6.dp)) {
-        Hud("목소리", modifier = Modifier.padding(bottom = 8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            engines.forEach { (name, label) -> Chip(label, name == pickedEngine) { pickedEngine = name; pickedVoice = null; onEngine(name) } }
-        }
-        if (voices.isEmpty()) {
-            Text("이 엔진에는 휴대폰 안에서 쓰는 한국어 목소리가 없어요. 엔진 설정에서 한국어 음성을 내려받아 주세요.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
-        // 목소리 이름(ko-kr-x-ism-local 같은 것)은 알아보기 어려워 번호로 보여 주고, 눌러서 들어 보게 한다.
-        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            voices.forEachIndexed { i, name -> Chip("목소리 ${i + 1}", name == pickedVoice) { pickedVoice = name; onVoice(name) } }
-        }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("느리게" to 0.85f, "보통" to 1f, "빠르게" to 1.2f).forEach { (label, r) -> Chip(label, kotlin.math.abs(pickedRate - r) < 0.01f) { pickedRate = r; onRate(r) } }
+    var open by remember { mutableStateOf(false) }
+    Setting("답을 소리로 읽기", "답을 목소리로 읽어 드려요. 위의 스피커 버튼과 같아요.", onClick = { onOn(!on) }) { Toggle(on, onOn) }
+    Line()
+    Setting("빠르기") {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("느리게" to 0.85f, "보통" to 1f, "빠르게" to 1.2f).forEach { (label, r) -> Pill(label, kotlin.math.abs(pickedRate - r) < 0.01f) { pickedRate = r; onRate(r) } }
         }
     }
+    Line()
+    Setting("목소리 고르기", "눌러서 들어 보고 마음에 드는 목소리를 골라요.", onClick = { open = !open }) { Arrow(open) }
+    AnimatedVisibility(open) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+            // 읽어 주는 프로그램(엔진)이 둘 이상일 때만 고르게 한다. 이름은 짧게 ("Samsung text-to-speech engine" → 삼성).
+            if (engines.size > 1) {
+                Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    engines.forEach { (name, label) -> Pill(engineName(label), name == pickedEngine) { pickedEngine = name; pickedVoice = null; onEngine(name) } }
+                }
+            }
+            if (voices.isEmpty()) {
+                Text("여기에는 휴대폰 안에서 쓰는 한국어 목소리가 없어요. 다른 것을 골라 주세요.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // 목소리 이름(ko-kr-x-ism-local 같은 것)은 알아보기 어려워 번호로 보여 주고, 누르면 그 목소리로 한 마디 한다.
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                voices.forEachIndexed { i, name -> Pill("목소리 ${i + 1}", name == pickedVoice) { pickedVoice = name; onVoice(name) } }
+            }
+        }
+    }
+}
+
+/** 읽어 주는 프로그램의 짧은 이름. */
+fun engineName(label: String): String = when {
+    "samsung" in label.lowercase() || "삼성" in label -> "삼성"
+    "google" in label.lowercase() || "구글" in label -> "구글"
+    else -> label
 }
 
 /** 설정의 고르기 알약. [on]이면 라임. */
@@ -1624,44 +1727,25 @@ private fun Pill(label: String, on: Boolean, onClick: () -> Unit) = Text(
     style = MaterialTheme.typography.labelLarge,
 )
 
-/** 하루 한 번 오는 알림: 켜고 끄기, 시각(휴대폰의 시각 고르기 창), 지금 한 번 받아 보기. */
+/** 하루 한 번 오는 알림 한 줄: 스위치로 켜고 끄고, 켜면 받는 시각(휴대폰의 시각 고르기 창)과 지금 한 번 받아 보기가 펼쳐진다. */
 @Composable
-private fun Daily(title: String, about: String, default: Int, start: Int, onChange: (Int) -> Unit, onTry: () -> Unit) {
+private fun ColumnScope.Daily(title: String, about: String, default: Int, start: Int, onChange: (Int) -> Unit, onTry: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var minutes by remember { mutableStateOf(start) }
     fun change(m: Int) {
         minutes = m
         onChange(m)
     }
-    Hud(title, modifier = Modifier.padding(bottom = 6.dp))
-    Text(about, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (minutes < 0) {
-            Pill("켜기 (%02d:%02d)".format(default / 60, default % 60), false) { change(default) }
-        } else {
-            Pill("%02d:%02d".format(minutes / 60, minutes % 60), true) {
+    Setting(title, about, onClick = { change(if (minutes < 0) default else -1) }) { Toggle(minutes >= 0) { change(if (it) default else -1) } }
+    AnimatedVisibility(minutes >= 0) {
+        // 위 줄에 딸린 줄이라 조금 들인다
+        Column(Modifier.padding(start = 16.dp)) {
+            Line()
+            Setting("받는 시각", onClick = {
                 android.app.TimePickerDialog(context, { _, h, m -> change(h * 60 + m) }, minutes / 60, minutes % 60, true).show()
-            }
-            Pill("끄기", false) { change(-1) }
-        }
-        Pill("지금 받아 보기", false, onTry)
-    }
-}
-
-/** 아침 브리핑과 하루 정리, 위젯. */
-@Composable
-private fun MorningSection(start: Int, onChange: (Int) -> Unit, onTry: () -> Unit, evening: Int, onEvening: (Int) -> Unit, onTryEvening: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    Column(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 14.dp)) {
-        Daily("아침 브리핑", "정한 시각에 오늘 일정, 지난밤 잠, 어제 걸음을 알림으로 보내요. 맥이 꺼져 있어도 와요.", 7 * 60 + 30, start, onChange, onTry)
-        Spacer(Modifier.height(14.dp))
-        Daily("하루 정리", "저녁에 오늘 맡기신 일과 내일 첫 일정을 알림으로 보내요. 한 일이 없는 날은 보내지 않아요.", 21 * 60 + 30, evening, onEvening, onTryEvening)
-        Hud("위젯", modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-        Text("다음 일정, 오늘 걸음, 마이크 버튼이 있는 홈 화면 위젯이에요.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Pill("홈 화면에 추가", false) {
-            // 휴대폰이 "홈 화면에 추가할까요?"를 묻는다. 지원하지 않는 런처면 위젯 목록에서 직접 끌어다 놓는다.
-            val widgets = android.appwidget.AppWidgetManager.getInstance(context)
-            if (widgets.isRequestPinAppWidgetSupported) widgets.requestPinAppWidget(android.content.ComponentName(context, Widget::class.java), null, null)
+            }) { Text("%02d:%02d".format(minutes.coerceAtLeast(0) / 60, minutes.coerceAtLeast(0) % 60), style = MaterialTheme.typography.titleMedium, color = Mint) }
+            Line()
+            Setting("지금 한 번 받아 보기", onClick = onTry) { Arrow(false) }
         }
     }
 }
