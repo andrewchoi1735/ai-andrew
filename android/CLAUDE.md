@@ -47,7 +47,7 @@ app/src/test/      단위 테스트(CoreTest)와 실제 모델 테스트(LiveTes
 - 1등급(되돌릴 수 있는 쓰기)은 실행하고 `screen.card(surface, undo)`로 카드 아래에 되돌리기 버튼을 붙인다. 휴대폰에 쓴 내용은 모델의 말에 맡기지 않고 도구가 실제로 쓴 값으로 카드를 만들어 보여 준다 (`added()`).
 - 카드를 추가하면 `A2ui.kt`에 확인 함수(`from`)와 렌더러를 넣고, 도구의 `validate`가 같은 확인 함수를 쓴다. 렌더러는 형식이 틀리거나 모르는 카드를 받아도 예외를 던지지 않는다.
 - 권한은 `AndroidPhone`의 `need()`로 그 일을 하려는 순간에 묻는다. 거절되면 `Denied`를 던지고 게이트가 모델에 알린다. 권한을 추가하면 `AndroidManifest.xml`에도 넣는다.
-- 캘린더는 사용자 본인의 것(`mine()`)만 읽는다. 취소된 일정과 거절한 초대는 뺀다. 종일 일정은 UTC 자정으로 저장돼 있어 UTC로 읽고 날짜로 다시 거른다.
+- 캘린더는 사용자 본인의 것(`mine()`)만 읽는다. 취소된 일정과 거절한 초대는 뺀다. 상태가 비어 있는(NULL) 일정은 남긴다 (`IFNULL`): 삼성이 아닌 휴대폰의 기본 캘린더는 상태를 비워 두는데, `NULL != 2`는 참이 아니라 일정이 통째로 빠졌다 (2026-12-18 에뮬레이터, 우리 앱이 넣은 일정도 같다). 종일 일정은 UTC 자정으로 저장돼 있어 UTC로 읽고 날짜로 다시 거른다.
 - 건강은 Health Connect 플랫폼 API(`HealthConnectManager`)로 읽는다. 라이브러리를 넣지 않는다. 삼성 헬스가 Health Connect에 쓰도록 휴대폰에서 켜고, 삼성 헬스에서 한 번 동기화해야 기록이 들어온다(켜기만 하면 비어 있다). 삼성 헬스는 걸음을 하루짜리 기록 하나로 쓴다. 권한 창이 뜨려면 `AndroidManifest`의 `VIEW_PERMISSION_USAGE` activity-alias가 있어야 한다. 수면은 깬 날짜에 붙인다(삼성 헬스와 같다).
 - 알람·타이머는 우리 앱이 울리지 않고 휴대폰 시계 앱에 `AlarmClock` 인텐트로 맡긴다(`EXTRA_SKIP_UI`). 되돌리기는 없다: 삼성 시계는 `DISMISS_ALARM`에 알람 목록만 열고 `DISMISS_TIMER`는 도는 타이머도 울리는 타이머도 그대로 둔다 (2026-12-16 휴대폰에서 확인). 카드가 "되돌렸어요"라고 거짓말하지 않게 버튼을 뺐다 (`alarmSetsAndShowsWithoutAFakeUndo`). 위치는 `ACCESS_COARSE_LOCATION`만 받는다.
 - 사진: 입력창의 카메라 버튼으로 찍거나(`TakePicture`, `FileProvider`) 앨범(사진 선택기, 권한 없음)에서 고른다. `ImageDecoder`로 방향을 맞추고 1024px로 줄여 `filesDir/photos`에 둔다. 모델에는 그 차례에만 보내고 `Agent`가 끝나면 기록에서 뺀다.

@@ -92,7 +92,8 @@ class AndroidPhone(
                 uri,
                 arrayOf(Instances.TITLE, Instances.BEGIN, Instances.END, Instances.EVENT_LOCATION, Instances.ALL_DAY, Instances.CALENDAR_ID, Instances.EVENT_ID),
                 // 취소된 일정과 거절한 초대는 뺀다.
-                "${Instances.STATUS} != ${Events.STATUS_CANCELED} AND ${Instances.SELF_ATTENDEE_STATUS} != ${Attendees.ATTENDEE_STATUS_DECLINED}",
+                // 상태가 비어 있는 일정(NULL)도 읽는다: NULL != 2는 참이 아니라 빠진다. 삼성이 아닌 휴대폰의 기본 캘린더는 우리 앱이 넣은 일정도 상태를 비워 둔다 (에뮬레이터에서 확인)
+                "IFNULL(${Instances.STATUS}, -1) != ${Events.STATUS_CANCELED} AND IFNULL(${Instances.SELF_ATTENDEE_STATUS}, -1) != ${Attendees.ATTENDEE_STATUS_DECLINED}",
                 null, "${Instances.BEGIN} ASC",
             )?.use { c ->
                 while (c.moveToNext()) {
