@@ -835,7 +835,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "calendar_add",
         tier = 1,
-        description = "일정을 넣는다. 제목과 시각이 있으면 묻지 말고 바로 넣는다. 장소는 묻지 않는다.",
+        description = "일정을 넣는다. 제목과 시각이 있으면 묻지 말고 바로 넣는다. 장소·가게 이름을 말하지 않았으면 되묻지 말고 비워 둔다 (\"금요일 3시 미용실 예약\" → 제목 \"미용실 예약\", 장소 빈 문자열).",
         params = schema(
             "title" to text("제목"),
             "start" to text("시작 시각. 종일이면 날짜 (2026-11-28)"),
