@@ -16,13 +16,17 @@ IP=$("$TS" ip -4) || { echo "Tailscale에 로그인돼 있지 않습니다" >&2;
 # 메모리에 맞춘다 (2026-11-30, -lv 4로 잰 GPU 몫): 모델 7.0GB + 사진 해석 0.9GB + 계산 0.3GB + 문맥 KV(1K 토큰에 64MB, 32K면 2GB).
 # 32K면 GPU에 약 10.3GB. 16GB 맥은 macOS가 GPU에 3분의 2(약 10.7GB)까지만 내줘 빠듯해서 16K(약 9.3GB)로 줄인다.
 # 지난 프롬프트를 보관하는 캐시(--cache-ram, 기본 8GB)도 16GB 맥에서는 1GB로 줄인다. 앱은 서버의 문맥 크기를 읽어 기록을 맞춰 자른다.
+# 문맥 체크포인트(--ctx-checkpoints, 기본 32개)도 16GB 맥에서는 4개로 줄인다. 이 모델은 하나가 약 150MB라 긴 대화에서 쌓이면 스왑으로 밀린다.
+# (2026-12-19, 맥북 에어 M3 16GB, 14.5K토큰까지 자라는 대화 13분: 늘어난 스왑 8.7GB → 3.7GB, 생성 속도와 응답 시간은 같거나 조금 나았다.
+#  앱이 앞 기록을 잘라 내거나 바꾸면 처음부터 다시 읽는 일이 조금 늘 수 있다.)
 GB=$(( $(sysctl -n hw.memsize) / 1073741824 ))
 if [ "$GB" -lt 16 ]; then echo "메모리 ${GB}GB로는 27B 모델(7GB)과 macOS가 함께 올라가지 않습니다. 16GB 이상이어야 합니다" >&2; exit 1; fi
-if [ "$GB" -ge 24 ]; then DEFAULT_CTX=32768; DEFAULT_CACHE=8192; else DEFAULT_CTX=16384; DEFAULT_CACHE=1024; fi
+if [ "$GB" -ge 24 ]; then DEFAULT_CTX=32768; DEFAULT_CACHE=8192; DEFAULT_CKPT=32; else DEFAULT_CTX=16384; DEFAULT_CACHE=1024; DEFAULT_CKPT=4; fi
 CTX=${CTX:-$DEFAULT_CTX}
 CACHE=${CACHE:-$DEFAULT_CACHE}
-echo "메모리 ${GB}GB, 문맥 ${CTX}, 프롬프트 보관 ${CACHE}MB, 주소 $(hostname -s) / $IP" >&2
+CKPT=${CKPT:-$DEFAULT_CKPT}
+echo "메모리 ${GB}GB, 문맥 ${CTX}, 프롬프트 보관 ${CACHE}MB, 체크포인트 ${CKPT}개, 주소 $(hostname -s) / $IP" >&2
 # caffeinate: 서버가 도는 동안 맥이 잠들지 않게 한다 (화면은 꺼져도 된다). 맥북은 전원에 꽂고 덮개를 연 채로 둔다. 덮으면 잠든다.
 exec caffeinate -is llama-server -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0 \
   --host "127.0.0.1,$IP" --port 8080 --api-key-file "$KEY" \
-  -ngl 99 -fa on -c "$CTX" --cache-ram "$CACHE" -np 1 --min-p 0 --top-k 20 --no-webui
+  -ngl 99 -fa on -c "$CTX" --cache-ram "$CACHE" --ctx-checkpoints "$CKPT" -np 1 --min-p 0 --top-k 20 --no-webui
