@@ -1,7 +1,7 @@
 ﻿# 윈도우 PC의 모델 서버. mac/serve.sh와 같은 일을 한다. 시험하지 않았다 (docs/windows.md).
 # 이 PC 안(127.0.0.1)과 Tailscale 주소에만 연다. 휴대폰 앱은 %USERPROFILE%\.config\bonsai\api-key의 값을 Bearer로 보낸다.
 # 값을 화면이나 문서에 옮기지 않는다. 실행: powershell -ExecutionPolicy Bypass -File windows\serve.ps1
-# 환경 변수: CTX(문맥 토큰, 기본 16384), CACHE(프롬프트 보관 MB, 기본 1024), NGL(GPU에 올릴 층, 기본 99), LLAMA(llama-server.exe 경로)
+# 환경 변수: CTX(문맥 토큰, 기본 16384), CACHE(프롬프트 보관 MB, 기본 1024), CKPT(문맥 체크포인트 수, 메모리 16GB대 4개, 24GB 이상 32개), NGL(GPU에 올릴 층, 기본 99), LLAMA(llama-server.exe 경로)
 $ErrorActionPreference = 'Stop'
 
 $Key = Join-Path $HOME '.config\bonsai\api-key'
@@ -27,7 +27,9 @@ if ($GB -lt 16) { throw "메모리 ${GB}GB로는 27B 모델(7GB)과 윈도우가
 $Ctx = if ($env:CTX) { $env:CTX } else { 16384 }
 $Cache = if ($env:CACHE) { $env:CACHE } else { 1024 }
 $Ngl = if ($env:NGL) { $env:NGL } else { 99 }
-Write-Host "메모리 ${GB}GB, 문맥 $Ctx, 프롬프트 보관 ${Cache}MB, GPU 층 $Ngl, 주소 $env:COMPUTERNAME / $IP"
+# 문맥 체크포인트(--ctx-checkpoints, 기본 32개)는 하나가 약 150MB이고 시스템 메모리에 쌓인다. 메모리가 24GB 아래면 4개로 줄인다 (mac/serve.sh의 근거).
+$Ckpt = if ($env:CKPT) { $env:CKPT } elseif ($GB -ge 24) { 32 } else { 4 }
+Write-Host "메모리 ${GB}GB, 문맥 $Ctx, 프롬프트 보관 ${Cache}MB, 체크포인트 ${Ckpt}개, GPU 층 $Ngl, 주소 $env:COMPUTERNAME / $IP"
 
 # 서버가 도는 동안 PC가 잠들지 않게 한다 (mac의 caffeinate). 이 창을 닫으면 풀린다. 전원 설정은 바꾸지 않는다.
 Add-Type -Namespace Win32 -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
@@ -35,4 +37,4 @@ Add-Type -Namespace Win32 -Name Power -MemberDefinition '[DllImport("kernel32.dl
 
 & $Llama -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0 `
     --host "127.0.0.1,$IP" --port 8080 --api-key-file $Key `
-    -ngl $Ngl -fa on -c $Ctx --cache-ram $Cache -np 1 --min-p 0 --top-k 20 --no-webui
+    -ngl $Ngl -fa on -c $Ctx --cache-ram $Cache --ctx-checkpoints $Ckpt -np 1 --min-p 0 --top-k 20 --no-webui
