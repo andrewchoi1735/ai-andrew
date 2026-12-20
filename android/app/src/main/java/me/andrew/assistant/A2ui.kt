@@ -505,8 +505,8 @@ private fun HealthCard(title: String, note: String, days: List<HealthDay>, liste
             Tile("잠", d.sleepMinutes?.let(::hhmm) ?: "—", if (d.sleepMinutes != null) "${d.sleepFrom} → ${d.sleepTo}" else "기록 없음", Modifier.weight(1f))
             // 걸음은 0부터 세어 올라간다
             val counted = grow(d.steps?.toFloat() ?: 0f, 1100)
-            Tile("걸음", d.steps?.let { "%,d".format(counted.toLong()) } ?: "—", if (d.steps != null) "걸음" else "기록 없음", Modifier.weight(1f))
-            Tile("심박", d.heartAvg?.toString() ?: "—", if (d.heartAvg != null) "${d.heartMin}–${d.heartMax} bpm" else "기록 없음", Modifier.weight(1f))
+            Tile("걸음", d.steps?.let { "%,d".format(counted.toLong()) } ?: "—", d.steps?.let { if (it >= 10_000) "만 보 넘었어요" else "만 보까지 %,d".format(10_000 - it) } ?: "기록 없음", Modifier.weight(1f))
+            Tile("심박", d.heartAvg?.toString() ?: "—", if (d.heartAvg != null) "${d.heartMin}~${d.heartMax} 사이" else "기록 없음", Modifier.weight(1f))
         }
         val staged = d.deep + d.light + d.rem + d.awake
         if (staged > 0) {
@@ -526,7 +526,7 @@ private fun HealthCard(title: String, note: String, days: List<HealthDay>, liste
         }
         d.workouts.forEach { (name, minutes) ->
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Hud("•")
+                Text("운동", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                 Text("  $name", style = MaterialTheme.typography.bodyMedium)
                 Text("  ${minutes}분", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }

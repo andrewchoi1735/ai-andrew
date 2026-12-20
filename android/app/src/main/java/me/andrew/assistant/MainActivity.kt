@@ -693,8 +693,11 @@ class MainActivity : ComponentActivity() {
             launch {
                 list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) follow = false }
             }
-            launch { snapshotFlow { list.isScrollInProgress }.collect { if (!it && !list.canScrollForward) follow = true } }
-            snapshotFlow { list.canScrollForward }.collect { if (it && follow) list.scrollBy(10_000f) }
+            // 멈춘 뒤에 다시 본다: 움직이는 중에 자란 것은 그 스크롤에 덮여 끝까지 못 가고 멈췄다 (저장된 대화를 열면 마지막 버튼 줄이 화면 밖)
+            snapshotFlow { list.canScrollForward to list.isScrollInProgress }.collect { (more, moving) ->
+                if (!moving && !more) follow = true
+                if (!moving && more && follow) list.scrollBy(10_000f)
+            }
         }
         // 첫 화면의 요약: 지금부터 내일 끝까지 읽어 앱이 직접 카드로 만든다. 모델을 부르지 않아 바로 뜬다.
         LaunchedEffect(items.isEmpty() && status == null, demoAsks) {
@@ -1437,7 +1440,7 @@ private fun demo(shot: String): List<(Int) -> Item> {
             Item.Card(it, surface("DetailCard", detail("alarm", "출근", "07:30", listOf("$day 07:30에 울려요", "$span 뒤", "매주 월·화·수·목·금"))))  // 실제 알람 카드처럼 되돌리기가 없다
         },
         { Item.Said(it, mine = true, text = "라면 3분 타이머") },
-        { Item.Card(it, surface("DetailCard", detail("timer", "라면", "3분", listOf("3분 뒤에 울려요")) { put("endsAt", ends).put("seconds", 180) }), undo = null) },
+        { Item.Card(it, surface("DetailCard", detail("timer", "라면", "3분", listOf("%tR에 울려요".format(ends))) { put("endsAt", ends).put("seconds", 180) }), undo = null) },
         { Item.Said(it, mine = true, text = "나 지금 어디야?") },
         { Item.Card(it, surface("DetailCard", detail("location", "지금 위치", "서울특별시 강남구 역삼동", listOf("정확도 약 800m")) { put("lat", 37.5).put("lon", 127.036) })) },
         { Item.Said(it, mine = false, text = "지금 서울 강남구 역삼동 근처에 있어요.") },
