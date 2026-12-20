@@ -5,6 +5,7 @@
 - Kotlin 2.3, Jetpack Compose (BOM 2026.11.01), Material 3. AGP 9.5(내장 Kotlin), Gradle 9.9.
 - compileSdk 37.1, targetSdk 37, minSdk 34 (Health Connect 플랫폼 API). 휴대폰은 Android 17.
 - 의존성은 `activity-compose`와 Compose뿐이다. HTTP는 `HttpURLConnection`, JSON은 안드로이드의 `org.json`. 새 의존성을 넣지 않는다.
+- 예외는 워치 앱(`wear/`) 하나다 (2026-12-20): Wear Compose Material 3, Tiles·ProtoLayout Material 3, 시계 화면 조각(complications data source), `concurrent-futures`. 휴대폰과 잇는 `play-services-wearable`은 이을 때(W3) 넣는다. 설계는 [docs/watch.md](../docs/watch.md).
 
 ## Commands
 
@@ -13,6 +14,7 @@
 LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveTest*' -i   # 맥의 실제 모델과 에이전트 루프 (맥에서 serve.sh가 돌아야 한다)
 ASK="$(cut -f1 app/src/test/general.tsv | paste -sd'|' -)" LIVE=1 FRESH=1 REAL_SEARCH=1 ./gradlew testDebugUnitTest --tests '*LiveTest*' -i --rerun   # 범용 질문 평가 세트 (둘째 칸이 기대 답, 채점은 사람이)
 ./gradlew assembleDebug                     # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :wear:assembleDebug               # 워치 앱: wear/build/outputs/apk/debug/wear-debug.apk. 아래 "워치"
 TOOLS=1 LIVE=1 ./gradlew testDebugUnitTest --tests '*LiveTest*' -i --rerun   # 도구 고르기 채점: tools.tsv 질문마다 새 대화로, 부른 도구가 둘째 칸과 같은지, 셋째 칸의 입력 확인(도구.칸=값·~값·!~값)이 맞는지, 입력 오류 수와 질문당 시간 (MIN=숫자면 도구를 그보다 적게 맞을 때 실패). 프롬프트·도구 설명을 바꾸면 돌린다. 모델 답이 매번 달라 세 번 돌려 본다. DUMP=파일이면 시스템 프롬프트와 도구 정의를 JSON으로 적는다
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 sh keys.sh                                  # 열쇠를 휴대폰에 넣는다 (처음 깔 때, 앱을 지웠다 다시 깔았을 때). 윈도우는 keys.ps1 (docs/windows.md)
@@ -33,11 +35,16 @@ app/src/main/java/me/andrew/assistant/
   AndroidPhone.kt  실제 휴대폰: 권한 묻기와 캘린더 조회·쓰기, 열쇠(Keys)
   Background.kt    앱 밖에서 도는 것: 아침 브리핑(Morning, MorningReceiver)과 홈 화면 위젯(Widget). 모델을 부르지 않는다
   Motion.kt        움직임: 떠오르기(rise), 누름(press), 타자(Typewriter), 훑는 빛, 점, 이퀄라이저, 자라기(grow). Compose 기본 애니메이션만
-  Pet.kt           마스코트: 표정(Mood) 여섯과 숨쉬기·깜빡임(Pet), 첫 화면에서 만지면 반응하고 혼자 노는 LivelyPet. 그림 파일 없이 Canvas로 그린다
   MainActivity.kt  대화 화면
 (network.xml은 빌드가 서버 목록으로 만든다. 평문 HTTP를 그 맥들에만 허용)
 app/src/main/res/drawable/ic_launcher_*.xml   앱 아이콘(마스코트의 기본 얼굴, `Pet.kt`와 같은 120칸 좌표를 줄여 그린다. README의 `docs/mascot.svg`도 같은 그림). mipmap-anydpi의 적응형 아이콘이 앞면·바탕·테마용(monochrome)을 묶는다. ic_spark는 알림 아이콘
 app/src/test/      단위 테스트(CoreTest)와 실제 모델 테스트(LiveTest)
+shared/me/andrew/assistant/Pet.kt   마스코트: 표정(Mood) 여섯과 숨쉬기·깜빡임(Pet), 첫 화면에서 만지면 반응하고 혼자 노는 LivelyPet, 느린 시계(slowClock), 워치 타일용 한 장(drawPet). 그림 파일 없이 Canvas로 그린다. app과 wear가 같이 쓴다 (두 build.gradle.kts의 kotlin.srcDir)
+wear/src/main/java/me/andrew/assistant/wear/
+  Main.kt          워치 앱 화면: 처음(마스코트, 다음 일정, 걸음, [말하기]), 기다리는 중, 답(이름표, 제목, 큰 값, 말 한 줄, 아래 버튼 하나)
+  Tile.kt          타일 (ProtoLayout Material 3). 마스코트는 Pet.kt를 PNG로 그려 넣는다
+  Complications.kt 시계 화면 조각: 다음 일정(SHORT_TEXT, LONG_TEXT), 걸음(RANGED_VALUE 고리, SHORT_TEXT)
+  Glance.kt        쓱 보기 글(다음 일정, 걸음)의 저장과 타일·조각 새로 그리기 요청. 지금은 예시만 넣는다
 ```
 
 ## Domain Rules
@@ -90,3 +97,22 @@ app/src/test/      단위 테스트(CoreTest)와 실제 모델 테스트(LiveTes
 - 기억(`Memory`)은 `filesDir/memory.json`에 저장하고 `SYSTEM + memory.prompt()`로 모델에 넘긴다. 설정의 "기억"에서 보고 지운다. 카드 없는 1등급 결과는 `screen.notice(text, undo)`로 알린다.
 - 스피커: 휴대폰의 `TextToSpeech`. 켜 두면 모델의 요약 답만 `speakable()`(시각을 "오후 1시 30분"으로, 기호를 뺌)로 읽는다. 카드는 자동으로 읽지 않고 카드의 [듣기]로만 `readout()`을 읽는다. 엔진(삼성·구글), 목소리, 빠르기는 설정의 "읽어 주기"에서 고른다. 인터넷이 필요한 목소리는 보이지 않는다 (P3). 설정은 `SharedPreferences`의 `voice`, `engine`, `voiceName`, `rate`.
 - 서버 목록은 빌드할 때 `~/.config/bonsai/servers`에서 읽어 `BuildConfig.MODEL_URLS`(공백으로 구분)에 넣는다. 없으면 빈 목록이다 (앱은 OFFLINE, 저장소에 주소를 두지 않는다). 앱은 1분마다 목록에서 닿는 첫 맥을 고르고(`server`), 새로 닿으면 `Llm.context()`로 문맥 크기를 읽어 `Agent.fit()`으로 기록 길이를 맞추고 `Agent.warm()`으로 캐시를 채운다. 평문 HTTP는 그 목록의 호스트에만 열린다: 빌드가 `build/generated/net/res/xml/network.xml`을 만든다 (domain이 없는 domain-config는 휴대폰이 거부해 앱이 켜지지 않으니 빈 목록이면 뺀다).
+
+## 워치
+
+- 갤럭시 워치(Wear OS 6)용. applicationId가 휴대폰 앱과 같다 (나중에 Data Layer로 서로 찾는다). 아직 휴대폰과 잇지 않아 글은 예시뿐이고, [말하기]는 들은 말만 보인다.
+- 검은 바탕에 민트 한 색. 휴대폰의 민트(#1F7F5C)는 검은 바탕에서 어두워 #6ED3AC를 쓴다. 타일은 워치의 테마 색(보라)을 끄고(`allowDynamicTheme = false`) 같은 민트를 넣는다.
+- 한 화면에 한 가지: 큰 값 하나와 말 한 줄, 아래 버튼(`EdgeButton`) 하나. 버튼 글은 다섯 자 안쪽 ("휴대폰에서 지도"는 두 줄로 꺾였다).
+- 목록은 `ScalingLazyColumn`에 `autoCentering = null`과 세로 가운데 정렬. 가운데 맞춤을 켜 두면 목록이 끝에 있지 않다고 보고 아래 버튼이 접혀 글이 사라졌다.
+- 작은 둥근 조각에 제목(title)을 넣으면 숫자와 겹친다: 걸음 고리는 숫자만.
+- 에뮬레이터 (AVD `wear6`, `system-images;android-36;android-wear-signed;arm64-v8a`, `wearos_large_round`):
+
+```bash
+adb -e install -r wear/build/outputs/apk/debug/wear-debug.apk
+adb -e shell am start -n me.andrew.assistant/me.andrew.assistant.wear.Main --ez demo true   # 예시 글을 넣는다. --es screen wait|answer 면 기다리는 화면, 답 화면
+adb -e shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component me.andrew.assistant/me.andrew.assistant.wear.Tile
+adb -e shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index 0
+# 시계 화면 조각: 칸이 있는 시계 화면(AnalogArc)으로 바꾸고 칸 0~3에 넣는다 (type 3 짧은 글, 5 고리)
+adb -e shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation set-watchface --ecn component com.google.android.wearable.watchface.rwf/com.google.android.wearable.watchface.analogarc.AnalogArcWatchFaceService
+adb -e shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation set-complication --ecn component me.andrew.assistant/me.andrew.assistant.wear.NextSource --ecn watchface com.google.android.wearable.watchface.rwf/com.google.android.wearable.watchface.analogarc.AnalogArcWatchFaceService --ei slot 0 --ei type 3
+```

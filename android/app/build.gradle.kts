@@ -48,6 +48,7 @@ android {
         buildConfigField("String", "MODEL_URLS", "\"${servers.joinToString(" ")}\"")
     }
     sourceSets.getByName("main").res.srcDir(netRes)
+    sourceSets.getByName("main").kotlin.srcDir("../shared") // 마스코트(Pet.kt)는 워치와 같이 쓴다
     buildFeatures {
         compose = true
         buildConfig = true

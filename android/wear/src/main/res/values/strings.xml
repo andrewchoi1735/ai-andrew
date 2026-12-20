@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">AI 앤드류</string>
+    <string name="next">다음 일정</string>
+    <string name="steps">오늘 걸음</string>
+</resources>

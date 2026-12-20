@@ -17,7 +17,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (Ternary Bonsai 2.5 27B,
 
 - `mac/`: 모델 서버 실행 스크립트(`serve.sh`), 측정(`bench.sh`), 금지 토큰 목록 만들기(`cjk-tokens.sh`). llama.cpp(Homebrew)와 Tailscale 앱이 필요하다.
 - `windows/`: 윈도우 PC를 모델 서버로 쓸 때의 `serve.ps1` (`mac/serve.sh`와 같은 설정, 시험하지 않음). 순서는 [docs/windows.md](docs/windows.md).
-- `android/`: Kotlin + Jetpack Compose 앱. 의존성은 Compose와 Activity뿐이다.
+- `android/`: Kotlin + Jetpack Compose 앱(`app/`). 의존성은 Compose와 Activity뿐이다. 갤럭시 워치 앱(`wear/`, 아직 휴대폰과 잇지 않음, [docs/watch.md](docs/watch.md))과 둘이 같이 쓰는 마스코트(`shared/`)도 여기 있다.
 
 ## Integration Points
 
