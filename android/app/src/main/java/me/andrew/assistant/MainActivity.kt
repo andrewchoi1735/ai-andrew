@@ -83,6 +83,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -466,10 +467,6 @@ class MainActivity : ComponentActivity() {
         /** 맥의 모델 서버에 닿는지. null이면 확인 중. */
         var online by remember { mutableStateOf<Boolean?>(null) }
         var checks by remember { mutableIntStateOf(0) }
-        /** 지금 쓰는 맥. 닿는 첫 맥으로 바뀐다 (BuildConfig.MODEL_URLS, ~/.config/bonsai/servers). */
-        val servers = remember { BuildConfig.MODEL_URLS.split(" ") }
-        var server by remember { mutableStateOf(servers.first()) }
-        var llm by remember { mutableStateOf<Llm?>(null) }
         /** 바로가기로 사진을 찍으면, 찍자마자 이 말로 묻는다. */
         var autoAsk by remember { mutableStateOf<String?>(null) }
         var input by remember { mutableStateOf("") }
@@ -485,10 +482,12 @@ class MainActivity : ComponentActivity() {
         var guiding by remember { mutableStateOf(false) }
         var today by remember { mutableStateOf<JSONObject?>(null) }
         var free by remember { mutableStateOf(false) }
-        val phone = remember { AndroidPhone(applicationContext, ::permit) }
-        val memory = remember { Memory(File(filesDir, "memory.json")) }
-        val agent = remember {
-            val screen = object : Screen {
+        // 에이전트와 게이트는 화면 밖의 Assistant에 있다 (워치의 말도 받게). 이 화면은 붙어 있는 동안 카드와 승인 카드를 그린다.
+        val agent = remember { Assistant.start(applicationContext); Assistant.resume(stored?.history); Assistant.agent }
+        val phone = Assistant.phone
+        val memory = Assistant.memory
+        val ui = remember {
+            object : Assistant.Ui {
                 override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) {
                     // 카드는 소리로 읽지 않는다. 소리로는 모델의 요약 답만 읽는다 (카드는 [듣기]로).
                     add { Item.Card(it, surface, undo) }
@@ -496,24 +495,23 @@ class MainActivity : ComponentActivity() {
                     if (voice) Translation.of(surface)?.let { readForeign = speakIn(it.spoken, it.to) }
                 }
                 override fun notice(text: String, undo: (suspend () -> Unit)?) = add { Item.Notice(it, text, undo, ok = true) }
+                override suspend fun permit(permissions: Array<String>) = this@MainActivity.permit(permissions)
+                override suspend fun approve(tool: Tool, input: JSONObject): Boolean {
+                    val approval = approval(tool.name, input, phone)
+                    val answer = CompletableDeferred<Boolean>()
+                    var id = -1
+                    add { id = it; Item.Ask(it, approval, answer) }
+                    if (voice) speak("${approval.question} 화면에서 끝까지 밀어 주세요.")
+                    val ok = answer.await()
+                    val i = items.indexOfFirst { it.id == id }
+                    if (i >= 0) items[i] = Item.Ask(id, approval, null, if (ok) "✓ 승인했어요" else if (approval.text != null) "취소했어요. 보내지 않았어요." else "취소했어요. 걸지 않았어요.")
+                    return ok
+                }
             }
-            val all = tools(phone, screen, memory)
-            // 2등급은 앱이 그린 승인 카드를 끝까지 밀어야 실행된다 (P1). 모델은 이 카드를 만들 수도 답할 수도 없다.
-            val gate = Gate(all) { tool, input ->
-                val approval = approval(tool.name, input, phone)
-                val answer = CompletableDeferred<Boolean>()
-                var id = -1
-                add { id = it; Item.Ask(it, approval, answer) }
-                if (voice) speak("${approval.question} 화면에서 끝까지 밀어 주세요.")
-                val ok = answer.await()
-                val i = items.indexOfFirst { it.id == id }
-                if (i >= 0) items[i] = Item.Ask(id, approval, null, if (ok) "✓ 승인했어요" else if (approval.text != null) "취소했어요. 보내지 않았어요." else "취소했어요. 걸지 않았어요.")
-                ok
-            }
-            val ban = assets.open("cjk-tokens.json").bufferedReader().use { it.readText() }
-            val model = Llm({ server }, Keys::model, JSONArray(all.map { it.definition() }), ban).also { llm = it }
-            Agent({ m, g -> model.chat(m, grow = g) }, gate, stored?.history ?: JSONArray(), system = { SYSTEM + memory.prompt() },
-                look = model::look, korean = model::korean, prefill = model::warm)
+        }
+        DisposableEffect(ui) {
+            Assistant.ui = ui
+            onDispose { if (Assistant.ui === ui) Assistant.ui = null }
         }
         fun save() {
             if (items.isNotEmpty()) file.writeText(JSONObject().put("items", JSONArray(items.map { it.json() })).put("history", agent.history).toString())
@@ -527,8 +525,7 @@ class MainActivity : ComponentActivity() {
             nextId = items.size
             firstNew = nextId
             played.clear()
-            repeat(agent.history.length()) { agent.history.remove(0) }
-            s?.history?.let { h -> for (i in 0 until h.length()) agent.history.put(h.get(i)) }
+            Assistant.resume(s?.history)
             file = f ?: fresh()
             browsing = false
         }
@@ -663,10 +660,10 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(checks) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    val up = servers.firstOrNull { reachable(it) }
-                    if (up != null && (online != true || up != server)) {
-                        server = up
-                        launch { runCatching { agent.fit(llm!!.context()); agent.warm() } }
+                    val up = Assistant.servers.firstOrNull { reachable(it) }
+                    if (up != null && (online != true || up != Assistant.server)) {
+                        Assistant.server = up
+                        launch { runCatching { agent.fit(Assistant.llm.context()); agent.warm() } }
                     }
                     online = up != null || (demoing && !intent.getBooleanExtra("offline", false))
                     delay(if (online == true) 60_000L else 15_000L)

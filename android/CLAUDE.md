@@ -29,6 +29,7 @@ adb shell "am start -n me.andrew.assistant/.MainActivity --es ask '서울 날씨
 ```
 app/src/main/java/me/andrew/assistant/
   Gate.kt          Tool, 승인 게이트. 도구 실행의 유일한 길
+  Assistant.kt     앱에 하나뿐인 비서: 에이전트, 게이트, 모델(Llm), 휴대폰, 기억, 지금 쓰는 맥. 대화 화면은 붙었다 떨어지는 Ui(카드, 승인 카드, 권한 창)다. 붙은 화면이 없으면 2등급은 거절한다 (docs/watch.md W2)
   Tools.kt         도구 정의(모델용 설명, 등급, 입력 검증, 실행), Phone·Screen 인터페이스, 시각 맞추기
   Agent.kt         시스템 프롬프트, 맥의 모델 호출(Llm), 에이전트 루프
   A2ui.kt          A2UI 메시지 만들기와 카드 렌더러
