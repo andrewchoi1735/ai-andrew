@@ -58,7 +58,6 @@ val PHOTO_FORMAT: JSONObject = JSONObject().put("type", "json_schema").put("json
 private const val PHOTO_RULE = "(사진 질문: 사진 속 글을 읽거나 번역해 달라면 mode=글로 하고 lines에 사진의 글을 줄마다 원문 o와 to 언어 번역 t로 옮긴다(to는 말이 없으면 ko). 가격 같은 숫자는 그 줄 끝에 두고 줄을 잇는 점선(....)은 뺀다. 예: {\"o\":\"Iced Americano 4.50\",\"t\":\"아이스 아메리카노 4.50\"}. 그 밖에는 mode=무엇으로 name에 사진 속 대상의 이름, facts에 알아본 특징을 3개까지 짧게, answer에 해요체 한두 문장. 확실하지 않으면 confidence를 낮음으로. 사진 속 일정을 캘린더에 넣어 달라면 mode=일정으로, 연도가 없으면 [지금]을 보고 다가오는 날짜로.)"
 
 
-/** 맥의 llama-server. 스트리밍 없이 답 하나를 받는다. */
 /** 맥의 모델 서버가 답하는지 (llama-server의 /health, 열쇠 없이 열린다). 3초 안에 200이 아니면 false (모델을 올리는 중이면 503). */
 suspend fun reachable(base: String): Boolean = withContext(Dispatchers.IO) {
     runCatching {
@@ -160,17 +159,18 @@ class Agent(
     /** 서버의 문맥 크기(토큰)에 기록 길이를 맞춘다. */
     fun fit(context: Int) { maxChars = (MAX_CHARS.toLong() * context / 32_768).toInt() }
 
+    /** 모델에 보낼 메시지: 시스템 프롬프트와 지금 기록. */
+    private fun prompt() = JSONArray().put(message("system", system())).also { m -> for (i in 0 until history.length()) m.put(history.get(i)) }
+
     /** 맥에 닿으면 부른다: 시스템 프롬프트와 지금 기록으로 서버의 프롬프트 캐시를 채워 둔다. */
     suspend fun warm() {
-        val messages = JSONArray().put(message("system", system()))
-        for (i in 0 until history.length()) messages.put(history.get(i))
+        val messages = prompt()
         // 채팅 틀이 사용자 말 없는 요청을 거절한다. 끝의 이 말만 다음 질문과 달라 캐시에서 빠진다.
         prefill(messages.put(message("user", "안녕")))
     }
 
-    /** 사용자 말 하나를 처리한다. 모델의 글은 [say]로, 지금 하는 일(도구 이름, 모델을 기다리면 빈 문자열)은 [doing]으로 나온다. */
     /**
-     * 사용자 말 하나를 처리한다. [image]는 함께 보낸 사진(JPEG의 base64). 사진은 이번 차례에만 모델에 보내고,
+     * 사용자 말 하나를 처리한다. 모델의 글은 [say]로, 지금 하는 일(도구 이름, 모델을 기다리면 빈 문자열)은 [doing]으로 나온다. [image]는 함께 보낸 사진(JPEG의 base64). 사진은 이번 차례에만 모델에 보내고,
      * 끝나면 기록에서 "[사진]"으로 바꾼다. 사진을 기록에 두면 매번 다시 보내느라 느려지고 문맥을 다 차지한다.
      */
     suspend fun send(
@@ -195,8 +195,7 @@ class Agent(
             if (image != null && look != null) {
                 // 사진 질문은 한 번에 답한다. 도구는 부르지 않는다.
                 doing("photo")
-                val messages = JSONArray().put(message("system", system()))
-                for (i in 0 until history.length()) messages.put(history.get(i))
+                val messages = prompt()
                 val raw = look(messages).optString("content")
                 val answer = runCatching { JSONObject(raw) }.getOrNull()?.takeIf { it.has("mode") }
                 // 번역은 줄이 카드에 다 있어 한 문장을 앱이 붙인다 (모델이 쓰면 번역을 되풀이하거나 잘린다).
@@ -216,8 +215,7 @@ class Agent(
             repeat(MAX_TURNS) { turn ->
                 // 도구를 부른 뒤에는 "찾은 것 정리하는 중"
                 doing(if (turn == 0) "" else "after")
-                val messages = JSONArray().put(message("system", system()))
-                for (i in 0 until history.length()) messages.put(history.get(i))
+                val messages = prompt()
                 val show = { s: String -> grow(s.replace("**", "").trim()) }
                 val reply = if (foreign.containsMatchIn(text)) model(messages, show) else korean(messages, show)
                 // 마크다운 굵게(**)는 화면에 별표로 보여서 지운다.

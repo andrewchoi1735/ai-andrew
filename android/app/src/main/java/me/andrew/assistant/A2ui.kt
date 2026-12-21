@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -144,27 +146,53 @@ data class Translation(val from: String, val to: String, val lines: List<Pair<St
         }
 
         /** A2UI 메시지에서 번역 카드를 꺼낸다. 번역 카드가 아니면 null. */
-        fun of(surface: JSONObject): Translation? =
-            surface.optJSONObject("createSurface")?.optJSONArray("components")?.optJSONObject(0)
-                ?.takeIf { it.optString("component") == "TranslateCard" }?.let(::from)
+        fun of(surface: JSONObject): Translation? = root(surface)?.takeIf { it.optString("component") == "TranslateCard" }?.let(::from)
     }
 }
+
+/** 카드 아래 줄: 나눔선, [되돌리기]·[듣기], 오른쪽 끝에 [trailing] (그 앱에서 보기 같은 버튼). [top]은 위 여백. */
+@Composable
+private fun CardFooter(listen: (() -> Unit)?, undo: (() -> Unit)? = null, top: Dp = 12.dp, trailing: @Composable RowScope.() -> Unit = {}) {
+    val colors = MaterialTheme.colorScheme
+    if (top > 0.dp) Spacer(Modifier.height(top))
+    HorizontalDivider(color = colors.outlineVariant)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (undo != null) TextButton(onClick = undo) { Text("되돌리기", color = colors.onSurfaceVariant) }
+        if (listen != null) TextButton(onClick = listen) { Text("듣기", color = colors.onSurfaceVariant) }
+        Spacer(Modifier.weight(1f))
+        trailing()
+    }
+}
+
+/** 카드의 바깥: 둥근 모서리, 옅은 바탕, 민트에서 번지는 테두리. [undone]이면 흐리게. */
+@Composable
+private fun Modifier.card(undone: Boolean = false): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(22.dp)
+    return fillMaxWidth()
+        .then(if (undone) Modifier.alpha(0.5f) else Modifier)
+        .clip(shape)
+        .background(colors.surfaceContainerLow)
+        .border(1.dp, Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.6f), colors.outlineVariant, colors.outlineVariant)), shape)
+        .padding(start = 18.dp, end = 18.dp, top = 16.dp)
+}
+
+/** A2UI 메시지의 첫 컴포넌트 (카드 속성). */
+internal fun root(surface: JSONObject): JSONObject? = surface.optJSONObject("createSurface")?.optJSONArray("components")?.optJSONObject(0)
 
 /** A2UI 메시지 하나를 그린다. 모르는 카드나 형식이 틀린 카드는 글 한 줄로 대신한다. [undo]가 있으면 되돌리기 버튼을 단다. */
 @Composable
 fun SurfaceView(surface: JSONObject, undo: (() -> Unit)? = null, undone: Boolean = false, listen: (() -> Unit)? = null) {
-    val root = surface.optJSONObject("createSurface")?.optJSONArray("components")?.optJSONObject(0)
-    val schedule = if (root?.optString("component") == "ScheduleCard") Schedule.from(root).first else null
-    val listing = if (root?.optString("component") == "ListCard") Listing.from(root).first else null
-    val health = if (root?.optString("component") == "HealthCard") healthDays(root) else null
-    val detail = if (root?.optString("component") == "DetailCard") Detail.from(root) else null
-    val translation = if (root?.optString("component") == "TranslateCard") Translation.from(root) else null
-    if (schedule != null) ScheduleCard(schedule, undo, undone, listen)
-    else if (listing != null) ListCard(listing, listen)
-    else if (health != null) HealthCard(root!!.optString("title"), root.optString("note"), health, listen)
-    else if (detail != null) DetailCard(detail, undo, undone, listen)
-    else if (translation != null) TranslateCard(translation, listen)
-    else Text("이 카드는 그릴 수 없어요.", style = MaterialTheme.typography.bodySmall)
+    val r = root(surface)
+    val drawn = when (r?.optString("component")) {
+        "ScheduleCard" -> Schedule.from(r).first?.also { ScheduleCard(it, undo, undone, listen) }
+        "ListCard" -> Listing.from(r).first?.also { ListCard(it, listen) }
+        "HealthCard" -> healthDays(r)?.also { HealthCard(r.optString("title"), r.optString("note"), it, listen) }
+        "DetailCard" -> Detail.from(r)?.also { DetailCard(it, undo, undone, listen) }
+        "TranslateCard" -> Translation.from(r)?.also { TranslateCard(it, listen) }
+        else -> null
+    }
+    if (drawn == null) Text("이 카드는 그릴 수 없어요.", style = MaterialTheme.typography.bodySmall)
 }
 
 /** 휴대폰의 캘린더 앱에서 그 일정을, 일정 id가 없으면 그 날짜와 시각을 연다. */
@@ -183,7 +211,7 @@ fun openCalendar(context: Context, slot: Slot) {
 
 /** 카드를 소리로 읽을 글. 그릴 수 없는 카드면 null. */
 fun readout(surface: JSONObject, today: LocalDate = LocalDate.now()): String? {
-    val root = surface.optJSONObject("createSurface")?.optJSONArray("components")?.optJSONObject(0) ?: return null
+    val root = root(surface) ?: return null
     Listing.from(root).first?.let { l -> return l.title + ". " + l.lines.joinToString(". ") { "${it.title}, ${it.sub}" } + "." }
     Detail.from(root)?.let { d -> return listOf(d.title, d.value).plus(d.lines).joinToString(". ") + "." }
     healthDays(root)?.let { days ->
@@ -243,16 +271,7 @@ fun Hud(text: String, color: Color = MaterialTheme.colorScheme.primary, modifier
 private fun ScheduleCard(s: Schedule, undo: (() -> Unit)?, undone: Boolean, listen: (() -> Unit)?) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .alpha(if (undone) 0.5f else 1f)
-            .clip(shape)
-            .background(colors.surfaceContainerLow)
-            .border(1.dp, Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.6f), colors.outlineVariant, colors.outlineVariant)), shape)
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp),
-    ) {
+    Column(Modifier.card(undone)) {
         Hud("일정")
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -291,12 +310,7 @@ private fun ScheduleCard(s: Schedule, undo: (() -> Unit)?, undone: Boolean, list
         if (undone) {
             Spacer(Modifier.height(16.dp))
         } else {
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = colors.outlineVariant)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (undo != null) TextButton(onClick = undo) { Text("되돌리기", color = colors.onSurfaceVariant) }
-                if (listen != null) TextButton(onClick = listen) { Text("듣기", color = colors.onSurfaceVariant) }
-                Spacer(Modifier.weight(1f))
+            CardFooter(listen, undo) {
                 TextButton(onClick = { openCalendar(context, s.items.minBy { it.day }) }) {
                     Text("캘린더에서 보기  ›", fontWeight = FontWeight.SemiBold)
                 }
@@ -374,15 +388,7 @@ private fun SlotRow(slot: Slot, undone: Boolean, onOpen: () -> Unit) {
 private fun ListCard(l: Listing, listen: (() -> Unit)?) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surfaceContainerLow)
-            .border(1.dp, Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.6f), colors.outlineVariant, colors.outlineVariant)), shape)
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp),
-    ) {
+    Column(Modifier.card()) {
         Hud(mapOf("contacts" to "연락처", "calls" to "통화 기록", "messages" to "문자", "search" to "검색 결과")[l.kind].orEmpty() + " ${l.lines.size}개")
         Text(l.title, Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         val kakao = remember { context.packageManager.getLaunchIntentForPackage(KAKAO) != null }
@@ -411,11 +417,7 @@ private fun ListCard(l: Listing, listen: (() -> Unit)?) {
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(Modifier.fillMaxWidth()) {
-            if (listen != null) TextButton(onClick = listen) { Text("듣기", color = colors.onSurfaceVariant) }
-        }
+        CardFooter(listen, top = 8.dp)
     }
 }
 
@@ -487,16 +489,8 @@ private fun hhmm(minutes: Long) = "${minutes / 60}:%02d".format(minutes % 60)
 private fun HealthCard(title: String, note: String, days: List<HealthDay>, listen: (() -> Unit)?) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(22.dp)
     val d = days.last()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surfaceContainerLow)
-            .border(1.dp, Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.6f), colors.outlineVariant, colors.outlineVariant)), shape)
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp),
-    ) {
+    Column(Modifier.card()) {
         Hud("건강 · " + d.day.format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)))
         Text(title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -535,11 +529,7 @@ private fun HealthCard(title: String, note: String, days: List<HealthDay>, liste
             Bars("걸음 · ${days.size}일", days.map { it.day to (it.steps ?: 0L) }) { if (it >= 1000) "%.1fk".format(it / 1000.0) else "$it" }
             Bars("잠 · ${days.size}일", days.map { it.day to (it.sleepMinutes ?: 0L) }) { hhmm(it) }
         }
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (listen != null) TextButton(onClick = listen) { Text("듣기", color = colors.onSurfaceVariant) }
-            Spacer(Modifier.weight(1f))
+        CardFooter(listen) {
             // 삼성 헬스가 없는 폰(픽셀 등)은 기록이 모이는 Health Connect 화면을 연다
             val samsung = remember { context.packageManager.getLaunchIntentForPackage("com.sec.android.app.shealth") }
             TextButton(onClick = { if (samsung != null) open(context, samsung)
@@ -614,18 +604,8 @@ data class Detail(
 
 @Composable
 private fun DetailCard(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen: (() -> Unit)?) {
-    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .alpha(if (undone) 0.5f else 1f)
-            .clip(shape)
-            .background(colors.surfaceContainerLow)
-            .border(1.dp, Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.6f), colors.outlineVariant, colors.outlineVariant)), shape)
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp),
-    ) {
+    Column(Modifier.card(undone)) {
         Hud(kinds[d.kind].orEmpty() + if (undone) " · 되돌림" else "")
         if (d.kind == "photo") {
             PhotoBody(d)
@@ -697,14 +677,7 @@ private fun PhotoBody(d: Detail) {
 @Composable
 private fun DetailFooter(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen: (() -> Unit)?) {
     val context = LocalContext.current
-    val colors = MaterialTheme.colorScheme
-    run {
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (undo != null && !undone) TextButton(onClick = undo) { Text("되돌리기", color = colors.onSurfaceVariant) }
-            if (listen != null) TextButton(onClick = listen) { Text("듣기", color = colors.onSurfaceVariant) }
-            Spacer(Modifier.weight(1f))
+    CardFooter(listen, undo.takeIf { !undone }) {
             if (d.kind == "route") RouteButtons(d)
             else if (d.kind == "weather") context.packageManager.getLaunchIntentForPackage(SAMSUNG_WEATHER)?.let { app ->
                 TextButton(onClick = { open(context, app) }) { Text("날씨 앱에서 보기  ›", fontWeight = FontWeight.SemiBold) }
@@ -721,11 +694,9 @@ private fun DetailFooter(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen
             }) {
                 Text(when (d.kind) { "location" -> "지도에서 보기  ›"; "taxi" -> "카카오 T 열기  ›"; "photo" -> "검색해 보기  ›"; else -> "시계에서 보기  ›" }, fontWeight = FontWeight.SemiBold)
             }
-        }
     }
 }
 
-/** 값이 숫자가 아니라 글(주소)인 카드: 작게, 고정폭 아님. */
 /** 카드 꼬리표. */
 internal val kinds = mapOf(
     "alarm" to "알람", "timer" to "타이머", "location" to "위치", "photo" to "사진", "route" to "길찾기",
@@ -756,15 +727,7 @@ private fun RouteButtons(d: Detail) {
 private fun TranslateCard(t: Translation, listen: (() -> Unit)?) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surfaceContainerLow)
-            .border(1.dp, Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.6f), colors.outlineVariant, colors.outlineVariant)), shape)
-            .padding(start = 18.dp, end = 18.dp, top = 16.dp),
-    ) {
+    Column(Modifier.card()) {
         Hud(if (t.from == "photo") "사진 번역" else "번역")
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${if (t.from == "photo") "사진 속 글" else languageName(t.from)} → ${languageName(t.to)}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -785,10 +748,7 @@ private fun TranslateCard(t: Translation, listen: (() -> Unit)?) {
                 )
             }
         }
-        HorizontalDivider(color = colors.outlineVariant)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (listen != null) TextButton(onClick = listen) { Text("듣기", color = colors.onSurfaceVariant) }
-            Spacer(Modifier.weight(1f))
+        CardFooter(listen, top = 0.dp) {
             TextButton(onClick = {
                 val clip = context.getSystemService(android.content.ClipboardManager::class.java)
                 clip.setPrimaryClip(android.content.ClipData.newPlainText("번역", t.lines.joinToString("\n") { it.second }))

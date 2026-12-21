@@ -146,8 +146,7 @@ private val Bright = lightColorScheme(
 /** 대화 화면에 쌓이는 것. */
 sealed interface Item {
     val id: Int
-    /** 말 하나. [photo]는 함께 보낸 사진 파일 (휴대폰 안, filesDir/photos). */
-    /** [live]: 모델이 아직 쓰는 중 (스트리밍). 저장하지 않는다. */
+    /** 말 하나. [photo]는 함께 보낸 사진 파일 (휴대폰 안, filesDir/photos). [live]: 모델이 아직 쓰는 중 (스트리밍). 저장하지 않는다. */
     data class Said(override val id: Int, val mine: Boolean, val text: String, val photo: String? = null, val live: Boolean = false) : Item
     data class Card(override val id: Int, val surface: JSONObject, val undo: (suspend () -> Unit)? = null, val undone: Boolean = false) : Item
     /** 한 줄 알림. [ok]면 도구가 해낸 일(기억했어요), 아니면 문제(모델에 닿지 못함). */
@@ -709,10 +708,10 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(items.isEmpty() && status == null, demoAsks) {
             if (items.isNotEmpty() || status != null || (demoing && !demoHome)) return@LaunchedEffect
             val now = LocalDateTime.now()
-            val read = runCatching { brief(if (demoHome) demoEvents(now) else phone.events(now, now.toLocalDate().plusDays(2).atStartOfDay()), now) }
-            today = read.getOrNull()?.let { surface("ScheduleCard", it) }
+            val read = runCatching { if (demoHome) demoEvents(now) else phone.events(now, now.toLocalDate().plusDays(2).atStartOfDay()) }
+            today = read.getOrNull()?.let { brief(it, now) }?.let { surface("ScheduleCard", it) }
             // 먼저 챙겨 주기: 첫 화면에서는 권한을 묻지 않는다 (통화 기록은 이미 허용했을 때만, P4)
-            val events = runCatching { if (demoHome) demoEvents(now) else phone.events(now, now.toLocalDate().plusDays(2).atStartOfDay()) }.getOrDefault(emptyList())
+            val events = read.getOrDefault(emptyList())
             val calls = when {
                 demoHome -> listOf(Call("준호", "01012345678", "부재중", now.minusMinutes(40), 0))
                 checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) == PERMISSION_GRANTED -> runCatching { phone.calls(20) }.getOrDefault(emptyList())
@@ -1384,7 +1383,6 @@ private fun Mic(color: Color) = Canvas(Modifier.size(20.dp)) {
     drawLine(color, Offset(w / 2, w * 0.78f), Offset(w / 2, w * 0.95f), line)
 }
 
-/** 화면 확인용 예시 대화. 모델과 휴대폰을 부르지 않는다. */
 /** 첫 화면 예시의 가짜 일정: 오늘 남은 둘과 내일 하나. */
 private fun demoEvents(now: LocalDateTime): List<Event> {
     val hour = now.withMinute(0).withSecond(0).withNano(0)
@@ -1587,7 +1585,6 @@ private fun Slide(label: String, onDone: () -> Unit) {
     }
 }
 
-/** 목소리 고르기: 엔진, 그 엔진의 한국어 목소리, 빠르기. 고르면 그 목소리로 한마디 해 본다. */
 /**
  * 설정 화면. 처음 쓰는 사람도 알아보게 묶음(알림, 읽어 주기, 기억, 홈 화면)마다 흰 카드 하나, 줄마다 제목·한 줄 설명·오른쪽 조작(스위치, 값, ›).
  * 자세한 것(받는 시각, 목소리 고르기, 기억 목록)은 켜거나 눌렀을 때만 펼친다.

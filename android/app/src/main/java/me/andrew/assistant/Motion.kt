@@ -122,9 +122,8 @@ fun Modifier.shine(play: Boolean): Modifier {
     }
 }
 
-/** 글자가 하나씩 찍힌다. 길면 빨리 (전체 1.5초 안). [play]가 false면 한 번에. */
+/** 글자가 하나씩 찍힌다. 길면 빨리 (전체 1.5초 안). [play]가 false면 한 번에. [live]: 글이 아직 자라는 중 (스트리밍). 따라잡아도 커서를 남긴다. */
 @Composable
-/** [live]: 글이 아직 자라는 중 (스트리밍). 따라잡아도 커서를 남긴다. */
 fun Typewriter(text: String, play: Boolean, modifier: Modifier = Modifier, style: TextStyle, live: Boolean = false) {
     var shown by remember { mutableIntStateOf(if (play) 0 else text.length) }
     LaunchedEffect(text) {

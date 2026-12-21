@@ -85,10 +85,9 @@ interface Phone {
 /** 맥(control.py)이 입력을 거절했다. [reason]은 맥이 정한 글이라 모델에 그대로 넘긴다. */
 class MacRefused(val reason: String) : Exception()
 
-private val weekdays = mapOf("월" to java.time.DayOfWeek.MONDAY, "화" to java.time.DayOfWeek.TUESDAY, "수" to java.time.DayOfWeek.WEDNESDAY,
-    "목" to java.time.DayOfWeek.THURSDAY, "금" to java.time.DayOfWeek.FRIDAY, "토" to java.time.DayOfWeek.SATURDAY, "일" to java.time.DayOfWeek.SUNDAY)
+private fun dayName(d: java.time.DayOfWeek) = "월화수목금토일"[d.value - 1].toString()
 
-private fun dayName(d: java.time.DayOfWeek) = weekdays.entries.first { it.value == d }.key
+private val weekdays = java.time.DayOfWeek.entries.associateBy(::dayName)
 
 /** 알람이 다음에 울릴 때. 반복이면 그 요일 가운데 가장 가까운 날. */
 fun nextRing(now: LocalDateTime, time: java.time.LocalTime, days: List<java.time.DayOfWeek>): LocalDateTime =
@@ -325,8 +324,8 @@ fun Event.slot(id: Long? = null): JSONObject {
     val multiDay = allDay && end.isAfter(start)
     return JSONObject()
         .put("day", start.toLocalDate().toString())
-        .put("start", if (allDay) "" else start.toLocalTime().toString().take(5))
-        .put("end", if (allDay) "" else end.toLocalTime().toString().take(5))
+        .put("start", if (allDay) "" else clock(start))
+        .put("end", if (allDay) "" else clock(end))
         .put("title", (title.ifBlank { "(제목 없음)" } + if (multiDay) " (~${end.format(shortDay)})" else "").take(60))
         .put("place", place.take(40))
         .apply { if (id != null) put("eventId", id) }
@@ -340,10 +339,7 @@ fun added(event: Event, private: Boolean, calendar: String, id: Long): JSONObjec
     .put("items", JSONArray().put(event.slot(id)))
 
 /** "1시간 20분", "20분". */
-private fun span(from: LocalDateTime, to: LocalDateTime): String {
-    val m = java.time.Duration.between(from, to).toMinutes()
-    return listOfNotNull("${m / 60}시간".takeIf { m >= 60 }, "${m % 60}분".takeIf { m % 60 > 0 || m < 60 }).joinToString(" ")
-}
+private fun span(from: LocalDateTime, to: LocalDateTime) = hm(java.time.Duration.between(from, to).toMinutes())
 
 /** 받침이 있으면 "이에요", 없으면 "예요". 한글이 아니면 "이에요". */
 private fun String.ieyo(): String {
@@ -1180,14 +1176,14 @@ fun doneText(doing: String): String? {
     return doing.dropLast(from.length) + to
 }
 
-/**
- * 첫 화면의 "먼저 챙겨 주기" 한 줄과 버튼. 앱이 이미 읽은 일정과 통화로 만들고 모델을 부르지 않는다 (맥이 꺼져도 뜬다).
- * 버튼: ask는 그 말로 묻고, alarm은 게이트로 alarm_set (value는 HH:MM, note는 알람 이름), dial·sms는 다이얼·문자 쓰기 화면만 연다.
- */
 /** [soon]이면 3시간 안의 다음 일정: 첫 화면의 일정 카드에 이미 보여서 버튼만 카드 바로 위에 붙인다. */
 data class Nudge(val text: String, val steps: List<Step>, val soon: Boolean = false)
 data class Step(val label: String, val kind: String, val value: String, val note: String = "")
 
+/**
+ * 첫 화면의 "먼저 챙겨 주기" 한 줄과 버튼. 앱이 이미 읽은 일정과 통화로 만들고 모델을 부르지 않는다 (맥이 꺼져도 뜬다).
+ * 버튼: ask는 그 말로 묻고, alarm은 게이트로 alarm_set (value는 HH:MM, note는 알람 이름), dial·sms는 다이얼·문자 쓰기 화면만 연다.
+ */
 fun nudges(events: List<Event>, calls: List<Call>, now: LocalDateTime): List<Nudge> {
     val out = mutableListOf<Nudge>()
     // 3시간 안의 다음 일정: 가는 길, 30분 전 알람
@@ -1198,29 +1194,27 @@ fun nudges(events: List<Event>, calls: List<Call>, now: LocalDateTime): List<Nud
             "${hm(left)} 뒤 ${e.title}" + (if (e.place.isNotBlank()) " · ${e.place}" else ""),
             listOfNotNull(
                 Step("가는 길", "ask", "${e.place} 가는 길 알려 줘").takeIf { e.place.isNotBlank() },
-                Step("30분 전 알람", "alarm", clockOf(alarm), "${e.title.take(20)} 30분 전").takeIf { alarm.isAfter(now.plusMinutes(5)) },
+                Step("30분 전 알람", "alarm", clock(alarm), "${e.title.take(20)} 30분 전").takeIf { alarm.isAfter(now.plusMinutes(5)) },
             ),
             soon = true,
         )
     }
     // 저녁에 보는 내일 아침 첫 일정: 한 시간 전 알람
     if (now.hour >= 18) events.filter { !it.allDay && it.start.toLocalDate() == now.toLocalDate().plusDays(1) && it.start.hour < 11 }.minByOrNull { it.start }?.let { e ->
-        out += Nudge("내일 ${clockOf(e.start)} ${e.title}", listOf(Step("${clockOf(e.start.minusHours(1))} 알람", "alarm", clockOf(e.start.minusHours(1)), "${e.title.take(20)} 1시간 전")))
+        out += Nudge("내일 ${clock(e.start)} ${e.title}", listOf(Step("${clock(e.start.minusHours(1))} 알람", "alarm", clock(e.start.minusHours(1)), "${e.title.take(20)} 1시간 전")))
     }
     // 12시간 안의 부재중 전화 중 아직 다시 통화하지 않은 것
     calls.filter { it.kind == "부재중" && it.number.isNotBlank() && it.at.isAfter(now.minusHours(12)) }
         .filter { m -> calls.none { it.number == m.number && it.kind != "부재중" && it.at.isAfter(m.at) } }
         .maxByOrNull { it.at }?.let { c ->
-            out += Nudge("${c.name.ifBlank { c.number }} 전화를 못 받았어요 · ${clockOf(c.at)}", listOf(Step("전화", "dial", c.number), Step("문자", "sms", c.number)))
+            out += Nudge("${c.name.ifBlank { c.number }} 전화를 못 받았어요 · ${clock(c.at)}", listOf(Step("전화", "dial", c.number), Step("문자", "sms", c.number)))
         }
     return out.take(2)
 }
 
-private fun clockOf(t: LocalDateTime) = "%02d:%02d".format(t.hour, t.minute)
-
 /** 답 카드 아래의 "다음 할 일" 버튼 (말, 그 말로 물을 것). 카드 종류로 앱이 정한다. */
 fun nextSteps(surface: JSONObject): List<Pair<String, String>> {
-    val c = surface.optJSONObject("createSurface")?.optJSONArray("components")?.optJSONObject(0) ?: return emptyList()
+    val c = root(surface) ?: return emptyList()
     val title = c.optString("title")
     return when (c.optString("component")) {
         "ScheduleCard" -> {
@@ -1296,18 +1290,8 @@ fun usedFacts(facts: List<String>, question: String, shown: String): List<String
     val text = bare(shown)
     return facts.filter { fact ->
         val f = bare(fact)
-        // 가장 긴 같은 조각 (동적 계획법, 기억은 100자까지라 작다)
-        var best = ""
-        val prev = IntArray(text.length + 1)
-        for (i in 1..f.length) {
-            var diag = 0
-            for (j in 1..text.length) {
-                val up = prev[j]
-                prev[j] = if (f[i - 1] == text[j - 1]) diag + 1 else 0
-                if (prev[j] > best.length) best = f.substring(i - prev[j], i)
-                diag = up
-            }
-        }
-        best.length >= 4 && best !in q
+        // 가장 긴 같은 조각 (기억은 100자까지라 다 훑어도 작다)
+        val best = (f.length downTo 4).firstNotNullOfOrNull { n -> f.windowed(n).firstOrNull { it in text } }
+        best != null && best !in q
     }
 }

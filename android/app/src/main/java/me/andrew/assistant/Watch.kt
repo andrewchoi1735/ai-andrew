@@ -177,7 +177,7 @@ fun watchAnswer(said: String, card: JSONObject?): JSONObject = JSONObject()
  * 모르는 카드면 null.
  */
 fun watchCard(surface: JSONObject): JSONObject? {
-    val c = surface.optJSONObject("createSurface")?.optJSONArray("components")?.optJSONObject(0) ?: return null
+    val c = root(surface) ?: return null
     val title = c.optString("title")
     fun list(name: String) = c.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
     fun more(lines: List<String>) = if (lines.size <= 3) lines else lines.take(2) + "외 ${lines.size - 2}개"

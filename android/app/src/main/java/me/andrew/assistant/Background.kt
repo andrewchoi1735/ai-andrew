@@ -58,21 +58,7 @@ object Morning {
         val night = runCatching { phone.health(today).sleep }.getOrNull()
         val steps = runCatching { phone.health(today.minusDays(1)).steps }.getOrNull()
         val (title, body) = morning(events, night, steps, now)
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "아침 브리핑", NotificationManager.IMPORTANCE_DEFAULT))
-        if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED) return
-        manager.notify(
-            1,
-            Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_spark)
-                .setColor(0xFF1F7F5C.toInt())
-                .setContentTitle(title)
-                .setContentText(body.lineSequence().first())
-                .setStyle(Notification.BigTextStyle().bigText(body))
-                .setContentIntent(openApp(context, listen = false))
-                .setAutoCancel(true)
-                .build(),
-        )
+        post(context, CHANNEL, "아침 브리핑", 1, title, body)
     }
 
     const val RING = "me.andrew.assistant.MORNING"
@@ -126,29 +112,40 @@ object Watches {
         val forecast = if (w.what == "날씨") runCatching { phone.geocode(w.place)?.let { phone.forecast(it.lat, it.lon) } }.getOrNull() else null
         val steps = if (w.what == "걸음") runCatching { phone.health(LocalDateTime.now().toLocalDate()).steps }.getOrNull() else null
         val (title, body) = watchText(w, forecast, steps) ?: return
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "알려 주기", NotificationManager.IMPORTANCE_DEFAULT))
-        if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED) return
-        manager.notify(
-            (id % 100_000).toInt() + 100,
-            Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_spark).setColor(0xFF1F7F5C.toInt())
-                .setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body))
-                .setContentIntent(openApp(context, listen = false)).setAutoCancel(true).build(),
-        )
+        post(context, CHANNEL, "알려 주기", (id % 100_000).toInt() + 100, title, body)
     }
 }
 
-/** 하루에 한 번 [minutes](하루의 분)에 [action]으로 [MorningReceiver]를 깨운다. -1이면 지운다. */
-private fun daily(context: Context, action: String, code: Int, minutes: Int) {
+/** 알림 하나를 띄운다 (아침 브리핑, 알려 주기, 하루 정리). 알림 권한이 없으면 아무것도 하지 않는다. 펼치기 전에는 첫 줄만. */
+private fun post(context: Context, channel: String, name: String, id: Int, title: String, body: String) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(NotificationChannel(channel, name, NotificationManager.IMPORTANCE_DEFAULT))
+    if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED) return
+    manager.notify(
+        id,
+        Notification.Builder(context, channel).setSmallIcon(R.drawable.ic_spark).setColor(0xFF1F7F5C.toInt())
+            .setContentTitle(title).setContentText(body.lineSequence().first()).setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentIntent(openApp(context, listen = false)).setAutoCancel(true).build(),
+    )
+}
+
+/**
+ * [at](epoch ms)에 [action]으로 [MorningReceiver]를 깨운다. 같은 [code]의 앞 예약은 지운다. null이면 지우기만.
+ * ponytail: 정확한 알람 권한 없이 5분 창으로 예약한다. 몇 분 늦게 올 수 있다. 정시가 꼭 필요하면 SCHEDULE_EXACT_ALARM을 받는다.
+ */
+private fun wake(context: Context, action: String, code: Int, at: Long?) {
     val alarms = context.getSystemService(AlarmManager::class.java)
     val pending = PendingIntent.getBroadcast(context, code, Intent(context, MorningReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     alarms.cancel(pending)
-    if (minutes < 0) return
+    if (at != null) alarms.setWindow(AlarmManager.RTC_WAKEUP, at, 5 * 60_000L, pending)
+}
+
+/** 하루에 한 번 [minutes](하루의 분)에. -1이면 지운다. */
+private fun daily(context: Context, action: String, code: Int, minutes: Int) {
     val now = LocalDateTime.now()
-    val today = now.toLocalDate().atTime(minutes / 60, minutes % 60)
+    val today = now.toLocalDate().atTime(maxOf(minutes, 0) / 60, maxOf(minutes, 0) % 60)
     val at = if (today.isAfter(now)) today else today.plusDays(1)
-    // ponytail: 정확한 알람 권한 없이 5분 창으로 예약한다. 몇 분 늦게 올 수 있다. 정시가 꼭 필요하면 SCHEDULE_EXACT_ALARM을 받는다.
-    alarms.setWindow(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), 5 * 60_000L, pending)
+    wake(context, action, code, if (minutes < 0) null else at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
 }
 
 /**
@@ -187,61 +184,36 @@ object Evening {
         val tomorrow = now.toLocalDate().plusDays(1)
         val events = runCatching { quietPhone(context).events(tomorrow.atStartOfDay(), tomorrow.plusDays(1).atStartOfDay()) }.getOrDefault(emptyList())
         val (title, body) = recap(done(context), events, now) ?: if (force) "오늘 한 일" to "아직 맡기신 일이 없어요." else return
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "하루 정리", NotificationManager.IMPORTANCE_DEFAULT))
-        if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED) return
-        manager.notify(
-            2,
-            Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_spark).setColor(0xFF1F7F5C.toInt())
-                .setContentTitle(title).setContentText(body.lineSequence().first()).setStyle(Notification.BigTextStyle().bigText(body))
-                .setContentIntent(openApp(context, listen = false)).setAutoCancel(true).build(),
-        )
+        post(context, CHANNEL, "하루 정리", 2, title, body)
     }
-}
-
-/** 워치 글을 다시 넣을 때 [MorningReceiver]를 깨운다. null이면 지운다 (워치가 없는 휴대폰을 깨우지 않는다). */
-private fun glanceAgain(context: Context, at: Long?) {
-    val alarms = context.getSystemService(AlarmManager::class.java)
-    val pending = PendingIntent.getBroadcast(context, 4, Intent(context, MorningReceiver::class.java).setAction(GLANCE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    alarms.cancel(pending)
-    // ponytail: 5분 창. 일정이 시작하고 몇 분 늦게 바뀔 수 있다
-    if (at != null) alarms.setWindow(AlarmManager.RTC_WAKEUP, at, 5 * 60_000L, pending)
 }
 
 const val GLANCE = "me.andrew.assistant.GLANCE"
 
+/** 방송을 받은 뒤 [block]을 IO에서 끝까지 돌린다 (`goAsync`). */
+private fun BroadcastReceiver.background(block: suspend () -> Unit) {
+    val done = goAsync()
+    CoroutineScope(Dispatchers.IO).launch {
+        try { block() } finally { done.finish() }
+    }
+}
+
 /** 아침 알림 시각, 워치 글 시각, 알려 주기 시각, 휴대폰을 다시 켰을 때, 앱을 새로 깔았을 때 불린다. 알림을 보내고 다음 것을 다시 예약한다. */
 class MorningReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val done = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                if (intent.action == Morning.RING) Morning.notify(context)
-                if (intent.action == Evening.RING) Evening.notify(context)
-                if (intent.action == Watches.CHECK) Watches.check(context, intent.getLongExtra("id", -1))
-                else Watches.schedule(context)
-                Morning.schedule(context)
-                Evening.schedule(context)
-                Widget.refresh(context)
-            } finally {
-                done.finish()
-            }
-        }
+    override fun onReceive(context: Context, intent: Intent) = background {
+        if (intent.action == Morning.RING) Morning.notify(context)
+        if (intent.action == Evening.RING) Evening.notify(context)
+        if (intent.action == Watches.CHECK) Watches.check(context, intent.getLongExtra("id", -1))
+        else Watches.schedule(context)
+        Morning.schedule(context)
+        Evening.schedule(context)
+        Widget.refresh(context)
     }
 }
 
 /** 홈 화면 위젯: 다음 일정과 남은 시간, 오늘 남은 일정 수, 오늘 걸음, 마이크. 30분마다, 그리고 앱에서 답할 때마다 새로 그린다. */
 class Widget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val done = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                refresh(context)
-            } finally {
-                done.finish()
-            }
-        }
-    }
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = background { refresh(context) }
 
     companion object {
         suspend fun refresh(context: Context) {
@@ -256,7 +228,8 @@ class Widget : AppWidgetProvider() {
             if (events != null) {
                 val g = watchGlance(events, steps, now)
                 sendGlance(context, g)
-                glanceAgain(context, if (hasWatch(context)) nextGlance(g, System.currentTimeMillis()) else null)
+                // 워치가 없으면 예약을 지운다 (워치가 없는 휴대폰을 깨우지 않는다)
+                wake(context, GLANCE, 4, if (hasWatch(context)) nextGlance(g, System.currentTimeMillis()) else null)
             }
             if (ids.isEmpty()) return
             val (headline, sub) = if (events == null) "캘린더를 볼 수 없어요" to "앱을 열어 권한을 허용해 주세요" else glance(events, now)
