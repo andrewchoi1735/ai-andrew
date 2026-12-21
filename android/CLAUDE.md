@@ -29,7 +29,7 @@ adb shell "am start -n me.andrew.assistant/.MainActivity --es ask '서울 날씨
 ```
 app/src/main/java/me/andrew/assistant/
   Gate.kt          Tool, 승인 게이트. 도구 실행의 유일한 길
-  Assistant.kt     앱에 하나뿐인 비서: 에이전트, 게이트, 모델(Llm), 휴대폰, 기억, 지금 쓰는 맥. 대화 화면은 붙었다 떨어지는 Ui(카드, 승인 카드, 권한 창)다. 붙은 화면이 없으면 2등급은 거절한다 (docs/watch.md W2)
+  Assistant.kt     앱에 하나뿐인 비서: 에이전트, 게이트, 모델(Llm), 휴대폰, 기억, 지금 쓰는 맥. 대화 화면은 붙었다 떨어지는 Ui(카드, 승인 카드, 권한 창)다. 붙은 화면이 없으면 2등급은 거절한다 (docs/watch.md W2). 워치 차례의 2등급은 알림을 띄우고 화면이 붙기를 기다린다 (W4)
   Tools.kt         도구 정의(모델용 설명, 등급, 입력 검증, 실행), Phone·Screen 인터페이스, 시각 맞추기
   Agent.kt         시스템 프롬프트, 맥의 모델 호출(Llm), 에이전트 루프
   A2ui.kt          A2UI 메시지 만들기와 카드 렌더러
@@ -72,7 +72,7 @@ wear/src/main/java/me/andrew/assistant/wear/
 - 앱을 앞으로 가져올 때 `adb shell monkey`를 쓰지 않는다: 끝날 때 회전 잠금을 풀어(`thawRotation`) 휴대폰의 자동 회전을 켠다. `adb shell am start -n me.andrew.assistant/.MainActivity`를 쓴다. 휴대폰 설정(회전, 소리, 화면 밝기)을 바꾸는 명령은 쓰지 않는다.
 - 다른 앱은 링크로 열기만 한다 (택시는 `taxiUri()`로 목적지를 넣은 카카오 T, 길찾기는 지도 앱 버튼). 다른 앱의 화면을 읽거나 누르는 접근성 서비스는 넣지 않는다.
 - 맥에 닿지 않을 때(`online == false`이거나 모델 호출이 실패하면) `offline()`이 알아듣는 말(타이머, 알람, 오늘 남은 일정)은 같은 게이트로 휴대폰에서 바로 하고 "맥에 닿지 않아 휴대폰에서 바로 했어요."를 붙인다. 정해진 꼴만 알아듣고(상대 시각·반복 알람은 모른다) 나머지는 전처럼 입력창에 되돌린다. 모델이 도구를 이미 돌리고 끊겼으면 두 번 하지 않는다. 꼴을 더하면 `OfflineTest`에 넣는다.
-- 워치(`Watch.kt`, docs/watch.md W3): `WatchListener`가 `/ask`를 받아 `Assistant.watchAgent`(게이트·모델은 같고 기록만 따로)로 답한다. 휴대폰 화면의 차례와 겹치지 않게 `Assistant.turns`로 한 번에 하나만 돌고, 그동안 카드·알림은 `Assistant.watch`로 모은다: 대화 화면이 붙어 있어도 그리지 않고 권한도 묻지 않으며 2등급은 거절한다 (승인 알림은 W4). 워치의 대화는 `chats/w<시각>.json`으로 저장하고 30분 안이면 이어 가며, 목록에서는 "워치 · "를 붙인다. 답은 `watchAnswer`(말 160자까지)와 마지막 카드의 `watchCard`(이름표, 제목, 큰 값, 줄 셋)다. 카드를 더하면 `watchCard`와 `WatchCardTest`에도 넣는다. 맥에 닿지 않으면 `offline()`으로 휴대폰에서 바로 한다.
+- 워치(`Watch.kt`, docs/watch.md W3): `WatchListener`가 `/ask`를 받아 `Assistant.watchAgent`(게이트·모델은 같고 기록만 따로)로 답한다. 휴대폰 화면의 차례와 겹치지 않게 `Assistant.turns`로 한 번에 하나만 돌고, 그동안 카드·알림은 `Assistant.watch`로 모은다: 대화 화면이 붙어 있어도 그리지 않고 권한도 묻지 않는다. 2등급은 `approveFromWatch`가 워치에 "휴대폰에서 밀어 주세요", 휴대폰에 승인 알림(`Approvals`)을 띄우고 화면(`Assistant.uis`)이 붙으면 그 승인 카드를 기다린다 (2분, W4). 바꾸면 `WatchApprovalTest`를 돌린다. 워치의 대화는 `chats/w<시각>.json`으로 저장하고 30분 안이면 이어 가며, 목록에서는 "워치 · "를 붙인다. 답은 `watchAnswer`(말 160자까지)와 마지막 카드의 `watchCard`(이름표, 제목, 큰 값, 줄 셋)다. 카드를 더하면 `watchCard`와 `WatchCardTest`에도 넣는다. 맥에 닿지 않으면 `offline()`으로 휴대폰에서 바로 한다.
 - 맥 조종(`mac`, docs/mac.md): `AndroidPhone.mac`이 지금 쓰는 모델 서버 주소의 포트만 8081로 바꿔 `control.py`를 부른다. 무엇을 할 수 있는지는 맥이 정하니 `validate`는 형식만 본다. 맥이 거절한 이유(`MacRefused`)는 맥이 만든 글이라 모델에 넘긴다. 명령을 바꾸면 `MacTest`를 고친다.
 - 받은 문자는 바깥 글이다 (P5). `masked()`로 인증번호를 가리고, 결과에 바깥 글이라는 `note`를 붙인다.
 - 읽기 도구(0등급)는 모두 결과를 앱이 만든 카드로 보여 주고 모델에는 한두 문장만 맡긴다. `PeopleTest.everyReadShowsACard`가 카드 없이 끝나는 읽기 도구를 잡는다.

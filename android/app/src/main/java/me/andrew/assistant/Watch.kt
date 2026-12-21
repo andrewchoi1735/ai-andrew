@@ -1,11 +1,18 @@
 package me.andrew.assistant
 
 import com.google.android.gms.tasks.Tasks
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,8 +37,8 @@ class WatchListener : WearableListenerService() {
             runCatching { Tasks.await(Wearable.getMessageClient(this).sendMessage(e.sourceNodeId, path, body.encodeToByteArray())) }
             Unit
         }
-        // ponytail: 이 스레드에서 답이 끝날 때까지 붙잡는다 (워치의 말은 한 번에 하나). 2분이 넘으면 멈춘다.
-        val answer = runBlocking { withTimeoutOrNull(120_000) { answer(text) { send("/doing", it) } } }
+        // ponytail: 이 스레드에서 답이 끝날 때까지 붙잡는다 (워치의 말은 한 번에 하나). 4분이 넘으면 멈춘다 (승인을 2분 기다릴 수 있다).
+        val answer = runBlocking { withTimeoutOrNull(240_000) { answer(text) { send("/doing", it) } } }
             ?: watchAnswer("휴대폰에서 답이 늦어져 멈췄어요. 다시 말해 주세요.", null)
         send("/answer", answer.toString())
         runBlocking { Widget.refresh(this@WatchListener) } // 일정이 바뀌었을 수 있다 (위젯과 워치의 쓱 보기 글)
@@ -43,9 +50,10 @@ class WatchListener : WearableListenerService() {
         val cards = mutableListOf<JSONObject>()
         val notices = mutableListOf<String>()
         var said = ""
-        val sink = object : Screen {
+        val sink = object : Assistant.Watch {
             override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) { cards += surface }
             override fun notice(text: String, undo: (suspend () -> Unit)?) { notices += text }
+            override fun doing(text: String) = doing(text)
         }
         Assistant.turns.withLock {
             Assistant.watch = sink
@@ -92,6 +100,39 @@ class WatchListener : WearableListenerService() {
         }
         return watchAnswer(said.ifEmpty { notices.lastOrNull().orEmpty() }, cards.lastOrNull())
     }
+}
+
+/**
+ * 워치에서 시킨 2등급 (docs/watch.md W4). [ask]로 워치에 알리고 휴대폰에 알림을 띄운 뒤, 휴대폰의 대화 화면이 붙으면
+ * 그 화면의 승인 카드를 끝까지 밀어야만 true. [wait] 안에 밀지 않으면 false. 워치에서는 승인하지 않는다 (P1).
+ */
+suspend fun approveFromWatch(uis: Flow<Assistant.Ui?>, tool: Tool, input: JSONObject, wait: Long = 120_000, ask: suspend () -> Unit): Boolean {
+    ask()
+    return withTimeoutOrNull(wait) { uis.filterNotNull().first().approve(tool, input) } ?: false
+}
+
+/** 워치에서 시킨 2등급의 휴대폰 알림. 누르면 앱이 열리고 승인 카드가 뜬다. 잠금 화면에는 받는 사람을 보이지 않는다. */
+object Approvals {
+    private const val CHANNEL = "approval"
+    private const val ID = 3
+
+    fun show(context: Context, a: Approval) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "승인 요청", NotificationManager.IMPORTANCE_HIGH))
+        if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED) return
+        val open = openApp(context, listen = false)
+        fun base() = Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_spark).setColor(0xFF1F7F5C.toInt())
+            .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(120_000).setCategory(Notification.CATEGORY_REMINDER)
+        manager.notify(
+            ID,
+            base().setContentTitle(a.question).setContentText("워치에서 부탁했어요. 눌러서 승인 카드를 끝까지 밀어야 해요.")
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(base().setContentTitle("승인할 일이 있어요").setContentText("휴대폰을 열어 확인해 주세요.").build())
+                .build(),
+        )
+    }
+
+    fun hide(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ID)
 }
 
 /** 워치의 쓱 보기 글: 다음 일정(종일 빼고)의 제목과 시작 시각(epoch ms), 오늘 걸음(-1은 모름). 일정이 없으면 제목은 빈 문자열. */

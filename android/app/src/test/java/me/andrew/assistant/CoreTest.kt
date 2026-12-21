@@ -1,5 +1,6 @@
 package me.andrew.assistant
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1093,5 +1094,39 @@ class WatchCardTest {
         assertFalse(watchAnswer("짧은 답", null).has("card"))
         val long = watchAnswer("가".repeat(300), null).getString("said")
         assertTrue(long.length < 180 && long.endsWith("휴대폰에서 더 볼 수 있어요."))
+    }
+}
+
+/** 워치에서 시킨 2등급 (docs/watch.md W4): 휴대폰의 승인 카드를 끝까지 밀어야만 실행된다. */
+class WatchApprovalTest {
+    private var ran = 0
+    private val send = Tool("sms_send", 2, "", JSONObject(), validate = { null }, run = { ran++; "보냄" })
+    private fun phoneScreen(slide: Boolean) = object : Assistant.Ui {
+        override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) {}
+        override fun notice(text: String, undo: (suspend () -> Unit)?) {}
+        override suspend fun approve(tool: Tool, input: JSONObject) = slide
+        override suspend fun permit(permissions: Array<String>) = true
+    }
+
+    @Test fun nothingRunsWithoutThePhone() = runBlocking {
+        var asked = 0
+        val gate = Gate(listOf(send)) { t, i -> approveFromWatch(kotlinx.coroutines.flow.MutableStateFlow(null), t, i, wait = 50) { asked++ } }
+        assertTrue(gate.execute("sms_send", "{}").contains("취소"))
+        assertEquals(1, asked) // 워치와 휴대폰 알림에는 알렸다
+        assertEquals(0, ran)
+    }
+
+    @Test fun runsOnlyAfterTheSlideOnThePhone() = runBlocking {
+        val uis = kotlinx.coroutines.flow.MutableStateFlow<Assistant.Ui?>(null)
+        val gate = Gate(listOf(send)) { t, i -> approveFromWatch(uis, t, i, wait = 5_000) {} }
+        // 알림을 누르고 앱이 열려 화면이 붙은 뒤에 민다
+        val opened = kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(50); uis.value = phoneScreen(slide = true) }
+        assertEquals("보냄", gate.execute("sms_send", "{}"))
+        opened.join()
+        assertEquals(1, ran)
+        // 화면에서 취소하면 보내지 않는다
+        uis.value = phoneScreen(slide = false)
+        assertTrue(gate.execute("sms_send", "{}").contains("취소"))
+        assertEquals(1, ran)
     }
 }

@@ -31,7 +31,7 @@ private fun quietPhone(context: Context) =
 private fun settings(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
 /** 앱을 연다. [listen]이면 열자마자 듣기 시작한다 (위젯의 마이크). */
-private fun openApp(context: Context, listen: Boolean): PendingIntent = PendingIntent.getActivity(
+internal fun openApp(context: Context, listen: Boolean): PendingIntent = PendingIntent.getActivity(
     context, if (listen) 1 else 0,
     Intent(context, MainActivity::class.java).putExtra("listen", listen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

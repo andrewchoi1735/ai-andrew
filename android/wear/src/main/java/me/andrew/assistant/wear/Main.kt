@@ -125,7 +125,7 @@ class Main : ComponentActivity() {
                 screen = Screen.Answer("휴대폰", "휴대폰에 닿지 않아요", "", "휴대폰과 블루투스로 이어져 있어야 해요.")
                 return@launch
             }
-            delay(150_000) // 휴대폰은 2분이 넘으면 스스로 멈추고 알린다
+            delay(270_000) // 휴대폰은 4분이 넘으면 스스로 멈추고 알린다 (승인을 2분 기다릴 수 있다)
             screen = Screen.Answer("휴대폰", "답이 오지 않아요", "", "휴대폰에서 대화 목록을 열어 보세요.")
         }
     }

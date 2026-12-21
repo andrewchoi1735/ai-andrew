@@ -504,7 +504,14 @@ class MainActivity : ComponentActivity() {
                     var id = -1
                     add { id = it; Item.Ask(it, approval, answer) }
                     if (voice) speak("${approval.question} 화면에서 끝까지 밀어 주세요.")
-                    val ok = answer.await()
+                    // 워치에서 시킨 것은 2분이 지나면 게이트가 그만 기다린다 (W4): 카드를 닫아 밀어도 아무 일이 없게
+                    val ok = try {
+                        answer.await()
+                    } catch (e: CancellationException) {
+                        val i = items.indexOfFirst { it.id == id }
+                        if (i >= 0) items[i] = Item.Ask(id, approval, null, if (approval.text != null) "시간이 지나 취소했어요. 보내지 않았어요." else "시간이 지나 취소했어요. 걸지 않았어요.")
+                        throw e
+                    }
                     val i = items.indexOfFirst { it.id == id }
                     if (i >= 0) items[i] = Item.Ask(id, approval, null, if (ok) "✓ 승인했어요" else if (approval.text != null) "취소했어요. 보내지 않았어요." else "취소했어요. 걸지 않았어요.")
                     return ok
