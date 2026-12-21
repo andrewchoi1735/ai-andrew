@@ -18,7 +18,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 
 - `mac/`: 모델 서버 실행 스크립트(`serve.sh`), 휴대폰이 시키는 맥 조종(`control.py`, 파이썬 표준 라이브러리만), 측정(`bench.sh`), 금지 토큰 목록 만들기(`cjk-tokens.sh`). llama.cpp(Homebrew)와 Tailscale 앱이 필요하다.
 - `windows/`: 윈도우 PC를 모델 서버로 쓸 때의 `serve.ps1` (`mac/serve.sh`와 같은 설정, 시험하지 않음). 순서는 [docs/windows.md](docs/windows.md).
-- `android/`: Kotlin + Jetpack Compose 앱(`app/`). 의존성은 Compose와 Activity뿐이다. 갤럭시 워치 앱(`wear/`, 아직 휴대폰과 잇지 않음, [docs/watch.md](docs/watch.md))과 둘이 같이 쓰는 마스코트(`shared/`)도 여기 있다.
+- `android/`: Kotlin + Jetpack Compose 앱(`app/`). 의존성은 Compose와 Activity, 워치와 주고받는 `play-services-wearable`뿐이다. 갤럭시 워치 앱(`wear/`, 말하면 휴대폰이 답한다, [docs/watch.md](docs/watch.md))과 둘이 같이 쓰는 마스코트(`shared/`)도 여기 있다.
 
 ## Integration Points
 

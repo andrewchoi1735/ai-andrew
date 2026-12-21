@@ -26,5 +26,6 @@ dependencies {
     implementation("androidx.wear.protolayout:protolayout-material3:1.4.2")
     implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.3.0")
     implementation("androidx.concurrent:concurrent-futures:1.3.0")
+    implementation("com.google.android.gms:play-services-wearable:19.0.0") // 휴대폰과 주고받기 (W3)
     testImplementation("junit:junit:4.13.2")
 }

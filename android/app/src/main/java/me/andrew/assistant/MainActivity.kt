@@ -114,6 +114,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -175,7 +176,7 @@ private fun item(id: Int, o: JSONObject): Item = when {
 }
 
 /** 기다리는 동안 보여 줄 말. 빈 문자열은 모델을 기다리는 중. */
-private fun doingText(tool: String) = when {
+internal fun doingText(tool: String) = when {
     tool.startsWith("search:") -> "‘${tool.substringAfter(":").take(20)}’ 찾는 중"
     tool == "after" -> "찾은 것 정리하는 중"
     else -> doingTool(tool)
@@ -577,7 +578,7 @@ class MainActivity : ComponentActivity() {
             job = scope.launch {
                 try {
                     if (online == false && local != null) { here(local); return@launch }
-                    agent.send(
+                    Assistant.turns.withLock { agent.send(
                         text,
                         say = { said ->
                             write(said, growing = false)
@@ -607,7 +608,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         image = picture?.let { android.util.Base64.encodeToString(withContext(Dispatchers.IO) { it.readBytes() }, android.util.Base64.NO_WRAP) },
-                    )
+                    ) }
                 } catch (e: CancellationException) {
                     throw e // 멈추기: 화면은 stop()이 이미 정리했다
                 } catch (_: Exception) {
@@ -1132,7 +1133,7 @@ private fun Guide(modifier: Modifier, onBack: () -> Unit, ask: (String) -> Unit,
 @Composable
 private fun Chats(modifier: Modifier, initial: List<File>, current: File, onOpen: (File) -> Unit, onSettings: () -> Unit, onDelete: (File) -> Unit) {
     val files = remember { initial.toMutableStateList() }
-    val titles = remember { initial.associateWith { f -> load(f)?.items?.firstNotNullOfOrNull { (it as? Item.Said)?.takeIf { s -> s.mine }?.text } ?: "빈 대화" } }
+    val titles = remember { initial.associateWith { f -> (if (f.name.startsWith("w")) "워치 · " else "") + (load(f)?.items?.firstNotNullOfOrNull { (it as? Item.Said)?.takeIf { s -> s.mine }?.text } ?: "빈 대화") } }
     var doomed by remember { mutableStateOf<File?>(null) }
     val stamp = DateTimeFormatter.ofPattern("M월 d일 HH:mm")
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

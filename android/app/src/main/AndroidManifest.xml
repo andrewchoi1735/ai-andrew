@@ -91,5 +91,12 @@
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
             </intent-filter>
         </activity-alias>
+        <!-- 워치의 말을 받는다 (docs/watch.md W3). 앱이 꺼져 있어도 깨어난다 -->
+        <service android:name=".WatchListener" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:path="/ask" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

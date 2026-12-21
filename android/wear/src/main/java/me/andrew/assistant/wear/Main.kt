@@ -38,7 +38,15 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
+import androidx.lifecycle.lifecycleScope
+import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.MessageClient
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 import me.andrew.assistant.Mood
 import me.andrew.assistant.Pet
 
@@ -54,13 +62,34 @@ sealed interface Screen {
     data object Home : Screen
     data class Wait(val doing: String) : Screen
     /** 휴대폰의 카드를 세 칸으로 줄인 것 (docs/watch.md의 watchCard). */
-    data class Answer(val label: String, val title: String, val value: String, val said: String, val more: String = "휴대폰에서 보기") : Screen
+    data class Answer(val label: String, val title: String, val value: String, val said: String, val lines: List<String> = emptyList()) : Screen {
+        companion object {
+            /** 휴대폰의 `/answer` (Watch.kt의 watchAnswer). */
+            fun of(o: JSONObject): Answer {
+                val c = o.optJSONObject("card")
+                val lines = c?.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                return Answer(c?.optString("label") ?: "앤드류", c?.optString("title").orEmpty(), c?.optString("value").orEmpty(), o.optString("said"), lines)
+            }
+        }
+    }
 }
 
 class Main : ComponentActivity() {
     private var screen by mutableStateOf<Screen>(Screen.Home)
     private var glance by mutableStateOf(Glance("", 0, -1))
     private var listen by mutableStateOf(false)
+    /** 휴대폰의 답을 기다리는 일. 답이 오면 멈춘다. */
+    private var waiting: Job? = null
+    private val messages by lazy { Wearable.getMessageClient(this) }
+    private val heard = MessageClient.OnMessageReceivedListener { e ->
+        when (e.path) {
+            "/doing" -> if (screen is Screen.Wait) screen = Screen.Wait(e.data.decodeToString())
+            "/answer" -> {
+                waiting?.cancel()
+                screen = runCatching { Screen.Answer.of(JSONObject(e.data.decodeToString())) }.getOrElse { Screen.Answer("앤드류", "", "", "답을 읽지 못했어요.") }
+            }
+        }
+    }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -76,6 +105,29 @@ class Main : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         glance = Glance.read(this)
+        messages.addListener(heard)
+    }
+
+    // ponytail: 답은 화면이 떠 있는 동안만 받는다. 기다리다 화면을 닫으면 답은 휴대폰의 대화 목록에만 남는다
+    override fun onPause() {
+        super.onPause()
+        messages.removeListener(heard)
+    }
+
+    /** 들은 말을 휴대폰에 보낸다. 생각과 실행은 휴대폰이 한다 (docs/watch.md W3). */
+    private fun ask(text: String) {
+        screen = Screen.Wait("휴대폰에 묻는 중")
+        waiting?.cancel()
+        waiting = lifecycleScope.launch(Dispatchers.IO) {
+            val phone = runCatching { Tasks.await(Wearable.getNodeClient(this@Main).connectedNodes).let { n -> n.firstOrNull { it.isNearby } ?: n.firstOrNull() } }.getOrNull()
+            val sent = phone != null && runCatching { Tasks.await(messages.sendMessage(phone.id, "/ask", text.encodeToByteArray())) }.isSuccess
+            if (!sent) {
+                screen = Screen.Answer("휴대폰", "휴대폰에 닿지 않아요", "", "휴대폰과 블루투스로 이어져 있어야 해요.")
+                return@launch
+            }
+            delay(150_000) // 휴대폰은 2분이 넘으면 스스로 멈추고 알린다
+            screen = Screen.Answer("휴대폰", "답이 오지 않아요", "", "휴대폰에서 대화 목록을 열어 보세요.")
+        }
     }
 
     /** 타일의 [말하기]는 바로 듣는다. 예시(demo)는 에뮬레이터에서 화면을 보려고 둔다. */
@@ -83,11 +135,13 @@ class Main : ComponentActivity() {
         if (i.getBooleanExtra("demo", false)) Glance.write(this, Glance.Demo)
         screen = when (i.getStringExtra("screen")) {
             "wait" -> Screen.Wait("길 찾는 중")
-            "answer" -> Screen.Answer("길찾기", "서울역", "4.2km", "지하철로 25분쯤이에요.", "지도 열기")
+            "answer" -> Screen.Answer("길찾기", "서울역", "4.2km", "지하철로 25분쯤이에요.", listOf("서울 중구 한강대로 405", "여기서 직선 4.2km"))
             else -> Screen.Home
         }
         listen = i.getBooleanExtra("talk", false)
         glance = Glance.read(this)
+        // 디버그 빌드: 말하지 않고 글로 묻는다 (adb, 에뮬레이터에는 마이크가 없다)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) i.getStringExtra("ask")?.let(::ask)
     }
 
     @Composable
@@ -95,8 +149,7 @@ class Main : ComponentActivity() {
         val haptic = LocalHapticFeedback.current
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
             val heard = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-            // ponytail: 휴대폰에 묻는 길(W3)이 아직 없어 들은 말만 보인다
-            if (heard.isNotBlank()) screen = Screen.Answer("들은 말", heard, "", "휴대폰에 묻는 건 다음 단계에서 붙여요.", "처음으로")
+            if (heard.isNotBlank()) ask(heard)
         }
         val talk = {
             ask.launch(
@@ -112,7 +165,7 @@ class Main : ComponentActivity() {
             when (val s = screen) {
                 Screen.Home -> Home(glance, talk)
                 is Screen.Wait -> Wait(s)
-                is Screen.Answer -> Answer(s) { screen = Screen.Home }
+                is Screen.Answer -> Answer(s, talk)
             }
         }
     }
@@ -151,14 +204,16 @@ private fun Wait(s: Screen.Wait) {
 }
 
 @Composable
-private fun Answer(s: Screen.Answer, back: () -> Unit) {
+private fun Answer(s: Screen.Answer, talk: () -> Unit) {
     val list = rememberScalingLazyListState()
-    ScreenScaffold(scrollState = list, edgeButton = { EdgeButton(onClick = back, buttonSize = EdgeButtonSize.Small) { Text(s.more) } }) { pad ->
+    // 아래 버튼은 이어서 묻기. 처음 화면은 뒤로 밀기로 (앱을 닫았다 열면 처음이다)
+    ScreenScaffold(scrollState = list, edgeButton = { EdgeButton(onClick = talk, buttonSize = EdgeButtonSize.Small) { Text("말하기") } }) { pad ->
         ScalingLazyColumn(Modifier.fillMaxSize().padding(horizontal = 10.dp), state = list, contentPadding = pad, autoCentering = null, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
             item { Text(s.label, style = MaterialTheme.typography.labelSmall, color = Mint) }
-            item { Text(s.title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center) }
-            if (s.value.isNotEmpty()) item { Text(s.value, color = Mint, fontSize = 30.sp, fontWeight = FontWeight.Medium) }
-            item { Text(s.said, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
+            if (s.title.isNotEmpty()) item { Text(s.title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center) }
+            if (s.value.isNotEmpty()) item { Text(s.value, color = Mint, fontSize = 30.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center) }
+            s.lines.forEach { line -> item { Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) } }
+            if (s.said.isNotEmpty()) item { Text(s.said, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
         }
     }
 }

@@ -727,7 +727,7 @@ private fun DetailFooter(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen
 
 /** 값이 숫자가 아니라 글(주소)인 카드: 작게, 고정폭 아님. */
 /** 카드 꼬리표. */
-private val kinds = mapOf(
+internal val kinds = mapOf(
     "alarm" to "알람", "timer" to "타이머", "location" to "위치", "photo" to "사진", "route" to "길찾기",
     "weather" to "날씨", "date" to "날짜", "taxi" to "택시", "mac" to "맥",
 )

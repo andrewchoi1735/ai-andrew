@@ -4,8 +4,8 @@
 
 - Kotlin 2.3, Jetpack Compose (BOM 2026.11.01), Material 3. AGP 9.5(내장 Kotlin), Gradle 9.9.
 - compileSdk 37.1, targetSdk 37, minSdk 34 (Health Connect 플랫폼 API). 휴대폰은 Android 17.
-- 의존성은 `activity-compose`와 Compose뿐이다. HTTP는 `HttpURLConnection`, JSON은 안드로이드의 `org.json`. 새 의존성을 넣지 않는다.
-- 예외는 워치 앱(`wear/`) 하나다 (2026-12-20): Wear Compose Material 3, Tiles·ProtoLayout Material 3, 시계 화면 조각(complications data source), `concurrent-futures`. 휴대폰과 잇는 `play-services-wearable`은 이을 때(W3) 넣는다. 설계는 [docs/watch.md](../docs/watch.md).
+- 의존성은 `activity-compose`와 Compose, 워치와 주고받는 `play-services-wearable`(2026-12-21, W3)뿐이다. HTTP는 `HttpURLConnection`, JSON은 안드로이드의 `org.json`. 새 의존성을 넣지 않는다.
+- 예외는 워치 앱(`wear/`) 하나다 (2026-12-20): Wear Compose Material 3, Tiles·ProtoLayout Material 3, 시계 화면 조각(complications data source), `concurrent-futures`, `play-services-wearable`. 설계는 [docs/watch.md](../docs/watch.md).
 
 ## Commands
 
@@ -34,6 +34,7 @@ app/src/main/java/me/andrew/assistant/
   Agent.kt         시스템 프롬프트, 맥의 모델 호출(Llm), 에이전트 루프
   A2ui.kt          A2UI 메시지 만들기와 카드 렌더러
   AndroidPhone.kt  실제 휴대폰: 권한 묻기와 캘린더 조회·쓰기, 열쇠(Keys)
+  Watch.kt         워치의 말 받기(WatchListener, /ask → /doing·/answer)와 카드를 워치용 세 칸으로 줄이기(watchCard)
   Background.kt    앱 밖에서 도는 것: 아침 브리핑(Morning, MorningReceiver)과 홈 화면 위젯(Widget). 모델을 부르지 않는다
   Motion.kt        움직임: 떠오르기(rise), 누름(press), 타자(Typewriter), 훑는 빛, 점, 이퀄라이저, 자라기(grow). Compose 기본 애니메이션만
   MainActivity.kt  대화 화면
@@ -42,7 +43,7 @@ app/src/main/res/drawable/ic_launcher_*.xml   앱 아이콘(마스코트의 기�
 app/src/test/      단위 테스트(CoreTest)와 실제 모델 테스트(LiveTest)
 shared/me/andrew/assistant/Pet.kt   마스코트: 표정(Mood) 여섯과 숨쉬기·깜빡임(Pet), 첫 화면에서 만지면 반응하고 혼자 노는 LivelyPet, 느린 시계(slowClock), 워치 타일용 한 장(drawPet). 그림 파일 없이 Canvas로 그린다. app과 wear가 같이 쓴다 (두 build.gradle.kts의 kotlin.srcDir)
 wear/src/main/java/me/andrew/assistant/wear/
-  Main.kt          워치 앱 화면: 처음(마스코트, 다음 일정, 걸음, [말하기]), 기다리는 중, 답(이름표, 제목, 큰 값, 말 한 줄, 아래 버튼 하나)
+  Main.kt          워치 앱 화면: 처음(마스코트, 다음 일정, 걸음, [말하기]), 기다리는 중, 답(이름표, 제목, 큰 값, 줄 셋, 비서의 말, 아래 [말하기]). 들은 말을 휴대폰에 `/ask`로 보내고 `/doing`·`/answer`를 받는다
   Tile.kt          타일 (ProtoLayout Material 3). 마스코트는 Pet.kt를 PNG로 그려 넣는다
   Complications.kt 시계 화면 조각: 다음 일정(SHORT_TEXT, LONG_TEXT), 걸음(RANGED_VALUE 고리, SHORT_TEXT)
   Glance.kt        쓱 보기 글(다음 일정, 걸음)의 저장과 타일·조각 새로 그리기 요청. 지금은 예시만 넣는다
@@ -71,6 +72,7 @@ wear/src/main/java/me/andrew/assistant/wear/
 - 앱을 앞으로 가져올 때 `adb shell monkey`를 쓰지 않는다: 끝날 때 회전 잠금을 풀어(`thawRotation`) 휴대폰의 자동 회전을 켠다. `adb shell am start -n me.andrew.assistant/.MainActivity`를 쓴다. 휴대폰 설정(회전, 소리, 화면 밝기)을 바꾸는 명령은 쓰지 않는다.
 - 다른 앱은 링크로 열기만 한다 (택시는 `taxiUri()`로 목적지를 넣은 카카오 T, 길찾기는 지도 앱 버튼). 다른 앱의 화면을 읽거나 누르는 접근성 서비스는 넣지 않는다.
 - 맥에 닿지 않을 때(`online == false`이거나 모델 호출이 실패하면) `offline()`이 알아듣는 말(타이머, 알람, 오늘 남은 일정)은 같은 게이트로 휴대폰에서 바로 하고 "맥에 닿지 않아 휴대폰에서 바로 했어요."를 붙인다. 정해진 꼴만 알아듣고(상대 시각·반복 알람은 모른다) 나머지는 전처럼 입력창에 되돌린다. 모델이 도구를 이미 돌리고 끊겼으면 두 번 하지 않는다. 꼴을 더하면 `OfflineTest`에 넣는다.
+- 워치(`Watch.kt`, docs/watch.md W3): `WatchListener`가 `/ask`를 받아 `Assistant.watchAgent`(게이트·모델은 같고 기록만 따로)로 답한다. 휴대폰 화면의 차례와 겹치지 않게 `Assistant.turns`로 한 번에 하나만 돌고, 그동안 카드·알림은 `Assistant.watch`로 모은다: 대화 화면이 붙어 있어도 그리지 않고 권한도 묻지 않으며 2등급은 거절한다 (승인 알림은 W4). 워치의 대화는 `chats/w<시각>.json`으로 저장하고 30분 안이면 이어 가며, 목록에서는 "워치 · "를 붙인다. 답은 `watchAnswer`(말 160자까지)와 마지막 카드의 `watchCard`(이름표, 제목, 큰 값, 줄 셋)다. 카드를 더하면 `watchCard`와 `WatchCardTest`에도 넣는다. 맥에 닿지 않으면 `offline()`으로 휴대폰에서 바로 한다.
 - 맥 조종(`mac`, docs/mac.md): `AndroidPhone.mac`이 지금 쓰는 모델 서버 주소의 포트만 8081로 바꿔 `control.py`를 부른다. 무엇을 할 수 있는지는 맥이 정하니 `validate`는 형식만 본다. 맥이 거절한 이유(`MacRefused`)는 맥이 만든 글이라 모델에 넘긴다. 명령을 바꾸면 `MacTest`를 고친다.
 - 받은 문자는 바깥 글이다 (P5). `masked()`로 인증번호를 가리고, 결과에 바깥 글이라는 `note`를 붙인다.
 - 읽기 도구(0등급)는 모두 결과를 앱이 만든 카드로 보여 주고 모델에는 한두 문장만 맡긴다. `PeopleTest.everyReadShowsACard`가 카드 없이 끝나는 읽기 도구를 잡는다.
@@ -102,7 +104,7 @@ wear/src/main/java/me/andrew/assistant/wear/
 
 ## 워치
 
-- 갤럭시 워치(Wear OS 6)용. applicationId가 휴대폰 앱과 같다 (나중에 Data Layer로 서로 찾는다). 아직 휴대폰과 잇지 않아 글은 예시뿐이고, [말하기]는 들은 말만 보인다.
+- 갤럭시 워치(Wear OS 6)용. applicationId가 휴대폰 앱과 같다 (Data Layer는 서명이 같은 같은 앱끼리만 주고받는다). [말하기]로 들은 말을 휴대폰에 보내고 답을 받는다 (W3). 쓱 보기 글(타일, 시계 화면 조각)은 아직 예시뿐이다 (`/glance`는 다음).
 - 검은 바탕에 민트 한 색. 휴대폰의 민트(#1F7F5C)는 검은 바탕에서 어두워 #6ED3AC를 쓴다. 타일은 워치의 테마 색(보라)을 끄고(`allowDynamicTheme = false`) 같은 민트를 넣는다.
 - 한 화면에 한 가지: 큰 값 하나와 말 한 줄, 아래 버튼(`EdgeButton`) 하나. 버튼 글은 다섯 자 안쪽 ("휴대폰에서 지도"는 두 줄로 꺾였다).
 - 목록은 `ScalingLazyColumn`에 `autoCentering = null`과 세로 가운데 정렬. 가운데 맞춤을 켜 두면 목록이 끝에 있지 않다고 보고 아래 버튼이 접혀 글이 사라졌다.
@@ -112,6 +114,7 @@ wear/src/main/java/me/andrew/assistant/wear/
 ```bash
 adb -e install -r wear/build/outputs/apk/debug/wear-debug.apk
 adb -e shell am start -n me.andrew.assistant/me.andrew.assistant.wear.Main --ez demo true   # 예시 글을 넣는다. --es screen wait|answer 면 기다리는 화면, 답 화면
+adb -e shell "am start -n me.andrew.assistant/me.andrew.assistant.wear.Main --es ask '내일 일정 알려 줘'"   # 디버그 빌드: 말 대신 글로 휴대폰에 묻는다 (짝지은 휴대폰이 없으면 "휴대폰에 닿지 않아요")
 adb -e shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component me.andrew.assistant/me.andrew.assistant.wear.Tile
 adb -e shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index 0
 # 시계 화면 조각: 칸이 있는 시계 화면(AnalogArc)으로 바꾸고 칸 0~3에 넣는다 (type 3 짧은 글, 5 고리)

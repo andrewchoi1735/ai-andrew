@@ -1034,3 +1034,49 @@ class MacTest {
         assertTrue(cards.isEmpty())
     }
 }
+
+/** 워치로 보내는 답 (docs/watch.md W3): 카드를 이름표·제목·큰 값·줄 셋으로 줄인다. */
+class WatchCardTest {
+    private fun at(day: String, start: String, title: String) = JSONObject().put("day", day).put("start", start).put("end", "").put("title", title).put("place", "")
+
+    @Test fun scheduleBecomesThreeLines() {
+        val today = surface("ScheduleCard", JSONObject().put("title", "오늘 남은 일정").put("items", JSONArray()
+            .put(at("2026-12-21", "17:00", "팀 점심")).put(at("2026-12-21", "", "생일")).put(at("2026-12-21", "22:00", "필라테스"))))
+        val c = watchCard(today)!!
+        assertEquals("일정", c.getString("label"))
+        assertEquals("오늘 남은 일정", c.getString("title"))
+        assertEquals(listOf("17:00 팀 점심", "종일 생일", "22:00 필라테스"), c.getJSONArray("lines").let { a -> (0 until a.length()).map(a::getString) })
+        // 넷 이상이면 둘과 "외 n개", 여러 날이면 날짜를 붙인다
+        val week = surface("ScheduleCard", JSONObject().put("title", "이번 주").put("items", JSONArray()
+            .put(at("2026-12-21", "09:00", "a")).put(at("2026-12-22", "10:00", "b")).put(at("2026-12-23", "11:00", "c")).put(at("2026-12-24", "12:00", "d"))))
+        assertEquals(listOf("12/21 09:00 a", "12/22 10:00 b", "외 2개"), watchCard(week)!!.getJSONArray("lines").let { a -> (0 until a.length()).map(a::getString) })
+    }
+
+    @Test fun detailKeepsTheBigValue() {
+        val route = surface("DetailCard", detail("route", "서울역", "4.2km", listOf("서울 중구 한강대로 405", "여기서 직선 4.2km", "지하철 25분", "넷째 줄")))
+        val c = watchCard(route)!!
+        assertEquals("길찾기", c.getString("label"))
+        assertEquals("4.2km", c.getString("value"))
+        assertEquals(3, c.getJSONArray("lines").length())
+    }
+
+    @Test fun healthListAndUnknown() {
+        val health = surface("HealthCard", JSONObject().put("title", "어제").put("days", JSONArray().put(JSONObject().put("day", "2026-12-20").put("steps", 3120)
+            .put("sleep", JSONObject().put("minutes", 430)).put("heart", JSONObject.NULL))))
+        val h = watchCard(health)!!
+        assertEquals("3,120걸음", h.getString("value"))
+        assertEquals("수면 7시간 10분", h.getJSONArray("lines").getString(0))
+        assertEquals(1, h.getJSONArray("lines").length())
+        val calls = surface("ListCard", JSONObject().put("kind", "calls").put("title", "최근 통화").put("items", JSONArray().put(JSONObject().put("time", "15:22").put("title", "준호"))))
+        assertEquals("15:22 준호", watchCard(calls)!!.getJSONArray("lines").getString(0))
+        assertNull(watchCard(surface("NoSuchCard", JSONObject())))
+        assertNull(watchCard(JSONObject()))
+    }
+
+    @Test fun longAnswersAreCutForTheWatch() {
+        assertEquals("짧은 답", watchAnswer("짧은 답", null).getString("said"))
+        assertFalse(watchAnswer("짧은 답", null).has("card"))
+        val long = watchAnswer("가".repeat(300), null).getString("said")
+        assertTrue(long.length < 180 && long.endsWith("휴대폰에서 더 볼 수 있어요."))
+    }
+}
