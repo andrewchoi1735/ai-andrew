@@ -75,7 +75,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (Ternary Bonsai 2.5 27B,
 | `contacts_find` | 0 | `name` (1~30자) | `ListCard`(연락처)를 보여 주고 `contacts[]` (`name`, `numbers[]`). 10명까지 |
 | `calls_recent` | 0 | `limit` (선택, 1~20) | `ListCard`를 보여 주고 `calls[]` (`name`, `number`, `kind`: 받음·건 전화·부재중·거절, `at`, `seconds`) |
 | `sms_read` | 0 | `number` (선택), `limit` (선택, 1~20) | `ListCard`를 보여 주고 `messages[]` (`from`, `number`, `at`, `body`). 인증번호로 보이면 숫자를 가린다(P5). 바깥 글이라는 `note`가 붙는다 |
-| `sms_send` | 2 | `number` (전화번호 꼴), `text` (1~500자) | 승인 카드를 민 뒤에만 보낸다 |
+| `sms_send` | 2 | `number` (전화번호 꼴), `text` (1~500자) | 승인 카드를 민 뒤에만 보낸다. 조각마다 통신사에 넘어간 결과를 30초까지 기다려 실패면 "실행하지 못했다" (안 오면 보낸 것으로 본다) |
 | `health_read` | 0 | `day` (마지막 날, 오늘이나 그 전), `from` (선택, 첫날. 7일 안. 이번 주면 월요일) | `HealthCard`를 보여 주고 `summary` (날마다 수면 시간·단계, 걸음, 심박, 운동과 여러 날의 합계·평균을 앱이 계산한 글). 기록이 시작되기 전의 빈 날은 빼고 카드의 `note`에 적는다. 수면은 깬 날짜에 붙는다 |
 | `alarm_set` | 1 | `time` (24시간 HH:MM), `label` (선택), `repeat` (선택, 반복할 요일 월~일. 한 번이면 빈 배열) | 시계 앱에 맞추고 `DetailCard`. 되돌리기는 없다 (삼성 시계는 DISMISS_ALARM에 알람 목록만 연다). 끄기는 카드의 "시계에서 보기"로 사용자가. 다음에 울릴 때와 남은 시간은 앱이 계산한다. 한 번 울리는 알람은 날짜를 고를 수 없다 |
 | `timer_set` | 1 | `seconds` (1~86400), `label` (선택) | 시계 앱에서 시작하고 `DetailCard`(남은 시간이 줄어든다). 되돌리기는 없다 (삼성 시계는 DISMISS_TIMER를 받고도 타이머를 그대로 둔다) |

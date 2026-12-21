@@ -272,11 +272,30 @@ class AndroidPhone(
             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
     }.getOrNull()
 
-    // ponytail: 보내기를 맡기기만 하고 전송 결과(PendingIntent)는 기다리지 않는다. 실패를 알려야 하면 sentIntent를 붙인다.
+    /** 나눈 조각마다 통신사에 넘어간 결과를 기다린다. 하나라도 실패하면 예외를 던져 게이트가 "실행하지 못했다"고 알린다 (보냈다고 거짓말하지 않게). */
     override suspend fun sendSms(number: String, text: String) {
         need(SEND_SMS)
         val sms = context.getSystemService(SmsManager::class.java)
-        sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null)
+        val parts = sms.divideMessage(text)
+        val action = "${context.packageName}.SMS_SENT.${System.nanoTime()}"
+        val results = kotlinx.coroutines.channels.Channel<Int>(parts.size)
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { results.trySend(resultCode) }
+        }
+        context.registerReceiver(receiver, android.content.IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
+        try {
+            val sent = ArrayList(parts.indices.map {
+                android.app.PendingIntent.getBroadcast(context, it, Intent(action).setPackage(context.packageName),
+                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_ONE_SHOT)
+            })
+            sms.sendMultipartTextMessage(number, null, parts, sent, null)
+            // ponytail: 30초 안에 결과가 안 오면 맡긴 것으로 본다. 실패라고 하면 사용자가 다시 보내 두 번 갈 수 있다.
+            kotlinx.coroutines.withTimeoutOrNull(30_000) {
+                repeat(parts.size) { if (results.receive() != android.app.Activity.RESULT_OK) throw IllegalStateException("문자 전송 실패") }
+            }
+        } finally {
+            context.unregisterReceiver(receiver)
+        }
     }
 
     override suspend fun call(number: String) {
