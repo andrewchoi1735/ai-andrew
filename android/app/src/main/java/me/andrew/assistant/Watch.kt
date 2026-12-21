@@ -145,6 +145,15 @@ fun watchGlance(events: List<Event>, steps: Long?, now: LocalDateTime): Triple<S
     )
 }
 
+/** 워치 글을 다시 넣을 때 (epoch ms): 다음 일정이 시작하면 그다음 일정으로 바꿔야 하니 그때, 아니면 걸음을 위해 30분 뒤. */
+fun nextGlance(g: Triple<String, Long, Long>, now: Long): Long =
+    if (g.second > now) minOf(g.second, now + 30 * 60_000L) else now + 30 * 60_000L
+
+/** 짝지은 워치가 지금 이어져 있는지. Play 서비스가 없으면 false. */
+suspend fun hasWatch(context: Context): Boolean = runCatching {
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Tasks.await(Wearable.getNodeClient(context).connectedNodes).isNotEmpty() }
+}.getOrDefault(false)
+
 /**
  * 쓱 보기 글을 워치에 넣는다 (`/glance` 데이터, docs/watch.md W1). 워치가 떨어져 있으면 이어질 때 간다.
  * 같은 글이면 Data Layer가 다시 보내지 않는다. 워치나 Play 서비스가 없으면 아무 일도 하지 않는다.

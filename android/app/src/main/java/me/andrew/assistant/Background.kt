@@ -199,7 +199,18 @@ object Evening {
     }
 }
 
-/** 아침 알림 시각, 알려 주기 시각, 휴대폰을 다시 켰을 때, 앱을 새로 깔았을 때 불린다. 알림을 보내고 다음 것을 다시 예약한다. */
+/** 워치 글을 다시 넣을 때 [MorningReceiver]를 깨운다. null이면 지운다 (워치가 없는 휴대폰을 깨우지 않는다). */
+private fun glanceAgain(context: Context, at: Long?) {
+    val alarms = context.getSystemService(AlarmManager::class.java)
+    val pending = PendingIntent.getBroadcast(context, 4, Intent(context, MorningReceiver::class.java).setAction(GLANCE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    alarms.cancel(pending)
+    // ponytail: 5분 창. 일정이 시작하고 몇 분 늦게 바뀔 수 있다
+    if (at != null) alarms.setWindow(AlarmManager.RTC_WAKEUP, at, 5 * 60_000L, pending)
+}
+
+const val GLANCE = "me.andrew.assistant.GLANCE"
+
+/** 아침 알림 시각, 워치 글 시각, 알려 주기 시각, 휴대폰을 다시 켰을 때, 앱을 새로 깔았을 때 불린다. 알림을 보내고 다음 것을 다시 예약한다. */
 class MorningReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val done = goAsync()
@@ -240,9 +251,13 @@ class Widget : AppWidgetProvider() {
             val now = LocalDateTime.now()
             val events = runCatching { phone.events(now, now.toLocalDate().plusDays(1).atStartOfDay()) }.getOrNull()
             val steps = runCatching { phone.health(now.toLocalDate()).steps }.getOrNull()
-            // 워치의 타일과 시계 화면 조각도 같은 때 같은 글로 (캘린더를 못 읽으면 워치의 글을 지우지 않는다)
-            // ponytail: 30분마다는 위젯이 있을 때만이다. 위젯이 없으면 답할 때만 바뀐다. 필요해지면 예약 작업을 둔다
-            if (events != null) sendGlance(context, watchGlance(events, steps, now))
+            // 워치의 타일과 시계 화면 조각도 같은 때 같은 글로 (캘린더를 못 읽으면 워치의 글을 지우지 않는다).
+            // 짝지은 워치가 있으면 위젯이 없어도 다음 일정이 시작할 때나 30분 뒤에 다시 부른다
+            if (events != null) {
+                val g = watchGlance(events, steps, now)
+                sendGlance(context, g)
+                glanceAgain(context, if (hasWatch(context)) nextGlance(g, System.currentTimeMillis()) else null)
+            }
             if (ids.isEmpty()) return
             val (headline, sub) = if (events == null) "캘린더를 볼 수 없어요" to "앱을 열어 권한을 허용해 주세요" else glance(events, now)
             val views = RemoteViews(context.packageName, R.layout.widget).apply {

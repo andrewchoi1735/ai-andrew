@@ -1089,6 +1089,13 @@ class WatchCardTest {
         assertEquals(Triple("", 0L, -1L), watchGlance(events.take(2), null, now))
     }
 
+    @Test fun glanceComesBackWhenTheNextEventStarts() {
+        val half = 30 * 60_000L
+        assertEquals(1_000L + 600_000, nextGlance(Triple("회의", 1_000L + 600_000, 0), 1_000))   // 10분 뒤 시작: 그때
+        assertEquals(1_000L + half, nextGlance(Triple("회의", 1_000L + 3 * half, 0), 1_000))    // 먼 일정: 30분 뒤 (걸음)
+        assertEquals(1_000L + half, nextGlance(Triple("", 0, -1), 1_000))                        // 일정 없음
+    }
+
     @Test fun longAnswersAreCutForTheWatch() {
         assertEquals("짧은 답", watchAnswer("짧은 답", null).getString("said"))
         assertFalse(watchAnswer("짧은 답", null).has("card"))
