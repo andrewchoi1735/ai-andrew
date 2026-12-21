@@ -73,12 +73,17 @@ interface Phone {
     suspend fun forecast(lat: Double, lon: Double): Forecast = throw UnsupportedOperationException()
     /** 네이버 검색. [kind]는 web, news, local, blog. 열쇠가 없으면 UnsupportedOperationException. */
     suspend fun search(query: String, kind: String): List<Found> = throw UnsupportedOperationException()
+    /** 지금 쓰는 맥에 명령 하나 (mac/control.py, docs/mac.md). 맥이 입력을 거절하면 [MacRefused], 닿지 않으면 IOException. */
+    suspend fun mac(action: String, value: String): JSONObject = throw UnsupportedOperationException()
     /** 나중에 확인해 알릴 것을 예약한다 ([Watch]). 알림 권한(걸음이면 백그라운드 건강 기록도)을 이때 묻는다. */
     suspend fun watch(w: Watch): Unit = throw UnsupportedOperationException()
     suspend fun unwatch(id: Long): Unit = throw UnsupportedOperationException()
     /** 카카오 T를 목적지를 넣은 채로 연다 ([taxiUri]). 택시를 부르지 않는다. 앱이 없으면 false. */
     suspend fun taxi(lat: Double, lon: Double): Boolean = throw UnsupportedOperationException()
 }
+
+/** 맥(control.py)이 입력을 거절했다. [reason]은 맥이 정한 글이라 모델에 그대로 넘긴다. */
+class MacRefused(val reason: String) : Exception()
 
 private val weekdays = mapOf("월" to java.time.DayOfWeek.MONDAY, "화" to java.time.DayOfWeek.TUESDAY, "수" to java.time.DayOfWeek.WEDNESDAY,
     "목" to java.time.DayOfWeek.THURSDAY, "금" to java.time.DayOfWeek.FRIDAY, "토" to java.time.DayOfWeek.SATURDAY, "일" to java.time.DayOfWeek.SUNDAY)
@@ -1025,6 +1030,58 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
             }
             screen.card(surface("DetailCard", card))
             JSONObject().put("summary", summary).put("say", "카드로 보여 줬습니다. summary대로 해요체 한두 문장으로 답하세요. 날짜와 요일을 바꾸지 마세요.").toString()
+        },
+    ),
+    Tool(
+        name = "mac",
+        tier = 1,
+        description = "내 맥을 조종한다. status: 배터리·음량·앞에 뜬 앱. volume: 음량 0~100 (끄기는 0). lock: 화면 끄기(잠금). open: 앱이나 웹 주소 열기. quit: 앱 끄기.",
+        params = schema(
+            "action" to JSONObject().put("type", "string").put("enum", JSONArray(listOf("status", "volume", "lock", "open", "quit"))),
+            "value" to text("volume이면 숫자, open·quit이면 영어 앱 이름(Safari, Google Chrome)이나 https 주소. 아니면 빈 문자열"),
+            optional = setOf("value"),
+        ),
+        validate = { input ->
+            when {
+                input.optString("action") !in setOf("status", "volume", "lock", "open", "quit") -> "action은 status, volume, lock, open, quit 가운데 하나입니다"
+                input.optString("action") in setOf("volume", "open", "quit") && input.optString("value").isBlank() -> "${input.optString("action")}에는 value가 있어야 합니다"
+                input.optString("value").length > 500 -> "value는 500자까지입니다"
+                else -> null
+            }
+        },
+        run = { input ->
+            val action = input.getString("action")
+            val value = input.optString("value").trim()
+            // 무엇을 할 수 있는지와 입력 검사는 맥이 정한다 (P6). 여기서는 결과를 카드로 보여 줄 뿐이다.
+            val r = try { phone.mac(action, value) }
+                catch (e: MacRefused) { return@Tool "맥이 거절했습니다: ${e.reason}" }
+                catch (_: java.io.IOException) { return@Tool "맥에 닿지 않았습니다. 맥에서 mac/control.py를 켜 두어야 한다고 해요체 한 문장으로 말하세요." }
+            fun show(value: String, lines: List<String>, summary: String, undo: (suspend () -> Unit)? = null): String {
+                screen.card(surface("DetailCard", detail("mac", "맥", value, lines)), undo)
+                return JSONObject().put("summary", summary).put("say", "카드로 보여 줬습니다. summary대로 해요체 한 문장으로 답하세요.").toString()
+            }
+            when (action) {
+                "status" -> {
+                    val battery = r.optInt("battery", -1).let { if (it < 0) "배터리 없음" else "배터리 $it%" }
+                    val power = if (r.optBoolean("charging")) "전원에 꽂혀 있어요" else "배터리로 쓰는 중이에요"
+                    val front = r.optString("front").take(30)
+                    show(battery, listOf(power, "음량 ${r.optInt("volume")}", if (front.isEmpty()) "" else "앞에 뜬 앱: $front"),
+                        "맥: $battery, $power, 음량 ${r.optInt("volume")}" + if (front.isEmpty()) "." else ", 앞에 뜬 앱 $front.")
+                }
+                "volume" -> {
+                    val before = r.optInt("before", -1)
+                    val now = r.optInt("volume")
+                    show("음량 $now", listOf(if (before >= 0) "전에는 $before" else ""), "맥 음량을 ${now}으로 맞췄어요.",
+                        if (before >= 0) suspend { phone.mac("volume", before.toString()); Unit } else null)
+                }
+                "lock" -> show("화면 껐어요", listOf("잠금 화면에서 암호를 바로 묻게 해 두면 잠겨요"), "맥 화면을 껐어요.")
+                "open" -> if (r.optString("opened") == "link") show("링크 열었어요", listOf(value.take(60)), "맥에서 링크를 열었어요.")
+                    else r.optString("opened").take(20).let { show("$it 열었어요", emptyList(), "맥에서 $it 앱을 열었어요.") }
+                else -> r.optString("app").take(20).let { app ->
+                    if (r.optBoolean("was_running")) show("$app 껐어요", listOf("저장하지 않은 문서가 있으면 맥에서 물어봐요"), "맥에서 $app 앱을 껐어요. 저장하지 않은 문서가 있으면 맥 화면에서 물어요.")
+                    else show("$app 꺼져 있어요", emptyList(), "$app 앱은 맥에서 켜져 있지 않았어요.")
+                }
+            }
         },
     ),
     Tool(

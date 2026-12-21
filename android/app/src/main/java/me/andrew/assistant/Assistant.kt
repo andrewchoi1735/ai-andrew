@@ -33,7 +33,7 @@ object Assistant {
     fun start(context: Context) {
         if (::agent.isInitialized) return
         val app = context.applicationContext
-        phone = AndroidPhone(app) { p -> ui?.permit(p) ?: p.all { app.checkSelfPermission(it) == PERMISSION_GRANTED } }
+        phone = AndroidPhone(app, { server }) { p -> ui?.permit(p) ?: p.all { app.checkSelfPermission(it) == PERMISSION_GRANTED } }
         memory = Memory(File(app.filesDir, "memory.json"))
         val screen = object : Screen {
             override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) { ui?.card(surface, undo) }

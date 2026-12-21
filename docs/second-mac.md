@@ -83,6 +83,7 @@ cd ~/bonsai && ./serve.sh
   (16GB 맥은 문맥 16K, 24GB 이상은 32K)
 - `listening on` 줄이 나오면 다 뜬 것이다.
 - 이 터미널 창을 닫거나 Ctrl-C를 누르면 서버가 멈춘다. 창을 열어 둔다.
+- 휴대폰에서 이 맥을 말로 조종하려면(소리, 화면 끄기, 앱 열기) `mac/control.py`도 같이 옮겨 새 창에서 `python3 ~/bonsai/control.py`를 켠다 ([mac.md](mac.md)). 파이썬이 없으면 맥이 개발자 도구 설치를 묻는다.
 
 ## 5. 잘 떴는지 확인
 

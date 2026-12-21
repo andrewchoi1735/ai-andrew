@@ -49,6 +49,9 @@ class LiveTest {
             override suspend fun call(number: String) = println("  !!! 전화 나감 $number")
             override suspend fun setAlarm(time: java.time.LocalTime, label: String, days: List<java.time.DayOfWeek>) = println("  alarm_set $time '$label' $days")
             override suspend fun setTimer(seconds: Int, label: String) = println("  timer_set ${seconds}s '$label'")
+            override suspend fun mac(action: String, value: String) = println("  mac $action '$value'").let {
+                JSONObject("""{"battery":80,"charging":false,"volume":30,"front":"Safari","before":30,"opened":"Safari","app":"Safari","was_running":true}""")
+            }
             override suspend fun location() = Place(37.5001, 127.0365, 800f, "서울특별시 강남구 역삼동")
             override suspend fun health(day: java.time.LocalDate) = println("  health_read $day").let { Health(
                 day, if (day.dayOfMonth == 27) 3120 else 9840,

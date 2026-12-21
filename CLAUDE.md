@@ -7,15 +7,16 @@
 디렉터리로만 나눈 모노레포다. JS 패키지가 없어 workspace 도구는 쓰지 않는다.
 
 ```
-android/ 앱 ──Tailscale──▶ mac/ llama-server (Ternary Bonsai 2.5 27B, OpenAI 호환 API)
- └ 대화 화면, 에이전트 루프, 승인 게이트, 도구, A2UI 카드
+android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.5 27B, OpenAI 호환 API)
+ └ 대화 화면, 에이전트 루프,  └─────▶ mac/control.py :8081 (맥 조종, 정해진 명령 다섯 개)
+   승인 게이트, 도구, A2UI 카드
 ```
 
-맥에는 모델 서버만 있다. 우리가 만든 서버는 없다. 에이전트 루프, 승인, 도구 실행은 전부 앱 안에서 일어난다.
+맥에는 모델 서버와 맥 조종을 받는 작은 프로그램(`control.py`)만 있다. 에이전트 루프, 승인, 도구 실행은 전부 앱 안에서 일어난다. `control.py`는 명령 하나만 받고 대화나 데이터를 받지 않는다 ([docs/mac.md](docs/mac.md)).
 
 ## Packages
 
-- `mac/`: 모델 서버 실행 스크립트(`serve.sh`), 측정(`bench.sh`), 금지 토큰 목록 만들기(`cjk-tokens.sh`). llama.cpp(Homebrew)와 Tailscale 앱이 필요하다.
+- `mac/`: 모델 서버 실행 스크립트(`serve.sh`), 휴대폰이 시키는 맥 조종(`control.py`, 파이썬 표준 라이브러리만), 측정(`bench.sh`), 금지 토큰 목록 만들기(`cjk-tokens.sh`). llama.cpp(Homebrew)와 Tailscale 앱이 필요하다.
 - `windows/`: 윈도우 PC를 모델 서버로 쓸 때의 `serve.ps1` (`mac/serve.sh`와 같은 설정, 시험하지 않음). 순서는 [docs/windows.md](docs/windows.md).
 - `android/`: Kotlin + Jetpack Compose 앱(`app/`). 의존성은 Compose와 Activity뿐이다. 갤럭시 워치 앱(`wear/`, 아직 휴대폰과 잇지 않음, [docs/watch.md](docs/watch.md))과 둘이 같이 쓰는 마스코트(`shared/`)도 여기 있다.
 
@@ -40,6 +41,8 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (Ternary Bonsai 2.5 27B,
 
 시스템 프롬프트와 도구 정의는 요청마다 같아야 한다 (기억이 바뀔 때만 예외). 바뀌면 llama-server의 프롬프트 캐시가 깨져 첫 답이 수십 초 걸린다. 바뀌는 값(지금 시각)은 사용자 말에 붙인다.
 
+**맥 조종.** `POST http://<같은 맥>:8081/run`, 같은 열쇠(Bearer), 본문 `{"action", "value"}`. 앱이 지금 쓰는 모델 서버 맥으로 간다. 명령(`status`, `volume`, `lock`, `open`, `quit`)과 입력 검사는 `mac/control.py`가 정하고, 틀리면 400과 `{"error": 이유}`(앱이 모델에 넘긴다). 표와 B(화면을 보고 누르기) 설계는 [docs/mac.md](docs/mac.md). 맥에서 `python3 mac/control.py`로 켠다.
+
 **A2UI 카드.** 카드 도구(`show_*`)의 입력이 그대로 카드의 속성이 된다. 앱 안에서 아래 메시지로 바꿔 렌더러에 넘긴다.
 
 ```json
@@ -52,7 +55,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (Ternary Bonsai 2.5 27B,
 | `ScheduleCard` | `calendar_read`, `calendar_left`, `calendar_add`, `calendar_update`, `calendar_delete` (모두 앱이 만든다) | `title`, `note` (제목 아래 한 줄, 선택), `badges[]` (작은 꼬리표, 선택, 3개까지), `items[]` (`day`: `2026-11-28`, `start`/`end`: `HH:MM`이고 종일이면 빈 문자열, `title`, `place`, `eventId` (선택). 1~20개) |
 | `ListCard` | `contacts_find`, `calls_recent`, `sms_read`, `search` (앱이 만든다) | `kind` (`contacts`, `calls`, `messages`, `search`), `title`, `items[]` (`time`, `title`, `sub`, `number`, `warn`, `link` (검색 결과의 웹 주소. http·https만 연다). 1~20개). 줄마다 [전화] [문자] [카톡] 버튼이 있다. 사용자가 직접 누르는 것이라 승인 카드를 거치지 않는다: [전화]는 번호를 넣은 다이얼 화면만 연다 (잘못 눌러도 걸리지 않게), [문자]는 문자 앱의 쓰기 화면, [카톡]은 카카오톡이 깔려 있으면 앱만 연다 (번호로 채팅방을 여는 길이 없다) |
 | `HealthCard` | `health_read` (앱이 만든다) | `title`, `note` (선택), `days[]` (1~7개: `day`, `steps` (없으면 -1), `sleep` (`start`, `end`, `minutes`, `deep`, `rem`, `light`, `awake`. 없으면 null), `heart` (`avg`, `min`, `max`. 없으면 null), `workouts[]` (`name`, `minutes`)). 수면·걸음·심박 타일, 수면 단계 막대, 여러 날이면 날마다 막대. "삼성 헬스에서 보기"는 삼성 헬스 앱을 연다 |
-| `DetailCard` | `alarm_set`, `timer_set`, `location_now`, `directions`, `taxi_open`, `weather`, `date_calc`, 사진 질문 (앱이 만든다) | `kind` (`alarm`, `timer`, `location`, `photo`, `route`, `weather`, `date`, `taxi`), `by` (길찾기 수단: `public`, `car`, `walk`), `photo` (사진 파일), `confidence`, `title`, `value` (크게 보일 값), `lines[]` (4줄까지), `endsAt` (타이머가 끝나는 시각, epoch ms. 남은 시간이 1초마다 줄어든다), `lat`·`lon` (위치의 지도 버튼). 알람·타이머는 "시계에서 보기", 위치는 "지도에서 보기", 택시는 "카카오 T 열기" |
+| `DetailCard` | `alarm_set`, `timer_set`, `location_now`, `directions`, `taxi_open`, `weather`, `date_calc`, `mac`, 사진 질문 (앱이 만든다) | `kind` (`alarm`, `timer`, `location`, `photo`, `route`, `weather`, `date`, `taxi`, `mac`), `by` (길찾기 수단: `public`, `car`, `walk`), `photo` (사진 파일), `confidence`, `title`, `value` (크게 보일 값), `lines[]` (4줄까지), `endsAt` (타이머가 끝나는 시각, epoch ms. 남은 시간이 1초마다 줄어든다), `lat`·`lon` (위치의 지도 버튼). 알람·타이머는 "시계에서 보기", 위치는 "지도에서 보기", 택시는 "카카오 T 열기" |
 | `TranslateCard` | `translate`, 사진 번역 (앱이 만든다) | `from`, `to` (언어 코드. 사진이면 `from`은 `photo`), `lines[]` (`o` 원문, `t` 번역. 20줄까지), `photo` (선택). 번역은 그 나라 말 목소리로 읽고 [번역 복사]가 있다 |
 
 `ScheduleCard`의 일정을 누르거나 "캘린더에서 보기"를 누르면 휴대폰의 캘린더 앱이 열린다. `eventId`가 있으면 그 일정을, 없으면 그 날짜와 시각을 연다. 카드는 모두 앱이 도구 결과로 만든다. 모델에게 카드를 맡기면 가끔 글로만 답해서, 모델이 카드를 그리는 도구(`show_schedule`)는 뺐다. `eventId`는 `calendar_add`의 카드만 채운다.
@@ -86,12 +89,13 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server (Ternary Bonsai 2.5 27B,
 | `search` | 0 | `query` (1~50자, 개인 정보를 넣지 않는다), `kind` (선택: 웹·뉴스·장소·블로그. 백과는 전문 용어 사전뿐이라 뺐다) | 네이버 검색(NAVER API HUB `naverapihub.apigw.ntruss.com/search/v1/{webkr,news,local,blog}`, 헤더 `X-NCP-APIGW-API-KEY-ID`·`X-NCP-APIGW-API-KEY`) 결과를 `ListCard`(search, 제목에 검색어)로. 모델에는 5개까지와 "바깥 글" note (P5). 열쇠는 네이버 클라우드 콘솔의 API HUB Application에서 받아 맥의 `~/.config/bonsai/naver` (첫 줄 Client ID, 둘째 줄 Secret)에 두면 `keys.sh`가 모델 열쇠와 함께 휴대폰에 넣는다. 없으면 검색만 안 된다 |
 | `date_calc` | 0 | `days` (오늘부터 며칠 뒤, 전이면 음수) 또는 `date` (그날, 둘 중 하나만) | 앱이 센 날짜와 요일을 `DetailCard`(date)로. `days`면 기념일 셈(오늘을 1일째)도 한 줄. `date`면 D-숫자. 모델은 날짜를 직접 세면 틀린다 (100일 뒤를 2월 5일로) |
 | `watch` | 1 | `what` (날씨·걸음), `at` (확인할 현지 시각, 7일 안), `place` (날씨면 1~40자), `goal` (걸음 목표, 비우면 10000) | 그 시각에 휴대폰이 맥 없이 확인해 알림으로 알린다: 날씨는 그 장소의 지금 날씨·남은 시간 비 확률·최저, 걸음은 목표보다 적을 때만. 휴대폰의 `settings`에 두고 아침 알림처럼 5분 창으로 예약한다. 알림 한 줄(`notice`)과 되돌리기(예약 지우기). 알림 권한(걸음이면 백그라운드 건강 기록도)을 이때 묻는다 |
+| `mac` | 1 | `action` (`status`, `volume`, `lock`, `open`, `quit`), `value` (음량 0~100, 영어 앱 이름이나 http(s) 주소) | 지금 쓰는 맥의 `control.py`에 보내고 결과를 `DetailCard`(mac)로. 음량은 되돌리기(전 값으로). 맥이 거절하면 그 이유를, 닿지 않으면 "control.py를 켜 두라"를 모델에 |
 | `translate` | 0 | `original`, `translated` (1~1000자), `from`, `to` (언어 코드) | `TranslateCard`. 번역은 모델이 하고 앱은 보여 주고 읽는다 |
 | `call` | 2 | `number` | 승인 카드를 민 뒤에만 건다 (`ACTION_CALL`) |
 
 ## Change Propagation
 
-계약 변경은 이 문서 → `GOAL.md`(정책이 바뀔 때) → `android/` 순서로 한다. `mac/serve.sh`의 샘플링이나 포트를 바꾸면 이 문서의 표와 `windows/serve.ps1`도 바꾼다. `android/keys.sh`를 바꾸면 `android/keys.ps1`도 같이 바꾼다.
+계약 변경은 이 문서 → `GOAL.md`(정책이 바뀔 때) → `android/` 순서로 한다. `mac/serve.sh`의 샘플링이나 포트를 바꾸면 이 문서의 표와 `windows/serve.ps1`도 바꾼다. `android/keys.sh`를 바꾸면 `android/keys.ps1`도 같이 바꾼다. `mac/control.py`의 명령을 바꾸면 docs/mac.md의 표, 이 문서의 `mac` 도구 줄, `Tools.kt`의 `mac` 설명을 같이 바꾼다.
 
 ## Cross-Package Rules
 

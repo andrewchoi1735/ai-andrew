@@ -996,3 +996,41 @@ class SettingsTest {
         assertEquals("eSpeak", engineName("eSpeak"))
     }
 }
+
+class MacTest {
+    private val sent = mutableListOf<String>()
+    private val cards = mutableListOf<Pair<JSONObject, (suspend () -> Unit)?>>()
+    private var answer: () -> JSONObject = { JSONObject() }
+    private val phone = object : Phone {
+        override suspend fun events(from: LocalDateTime, to: LocalDateTime) = emptyList<Event>()
+        override suspend fun addEvent(event: Event, private: Boolean) = null
+        override suspend fun deleteEvent(id: Long) {}
+        override suspend fun mac(action: String, value: String): JSONObject { sent += "$action $value"; return answer() }
+    }
+    private val screen = object : Screen {
+        override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) { cards += surface to undo }
+        override fun notice(text: String, undo: (suspend () -> Unit)?) {}
+    }
+    private val gate = Gate(tools(phone, screen)) { _, _ -> false }
+
+    @Test fun volumeShowsACardAndUndoPutsItBack() = runBlocking {
+        answer = { JSONObject("""{"before":40,"volume":0}""") }
+        val out = gate.execute("mac", """{"action":"volume","value":"0"}""")
+        assertTrue(out, out.contains("음량을 0으로"))
+        val d = Detail.from(cards.single().first.getJSONObject("createSurface").getJSONArray("components").getJSONObject(0))!!
+        assertEquals("mac" to "음량 0", d.kind to d.value)
+        cards.single().second!!()
+        assertEquals(listOf("volume 0", "volume 40"), sent)
+    }
+
+    @Test fun theMacDecidesWhatIsAllowed() = runBlocking {
+        assertTrue(gate.execute("mac", """{"action":"rm"}""").contains("action은"))
+        assertTrue(gate.execute("mac", """{"action":"open"}""").contains("value가 있어야"))
+        assertTrue(sent.isEmpty())
+        answer = { throw MacRefused("맥에 '크롬' 앱이 없습니다") }
+        assertTrue(gate.execute("mac", """{"action":"open","value":"크롬"}""").contains("크롬' 앱이 없습니다"))
+        answer = { throw java.net.ConnectException() }
+        assertTrue(gate.execute("mac", """{"action":"status"}""").contains("control.py"))
+        assertTrue(cards.isEmpty())
+    }
+}

@@ -53,6 +53,8 @@ import java.time.ZoneOffset
 /** 실제 휴대폰. 권한은 그 일을 처음 하려는 순간에 [permit]으로 묻는다 (P4). */
 class AndroidPhone(
     private val context: Context,
+    /** 지금 쓰는 모델 서버 주소. 맥 조종은 같은 맥의 8081 포트로 간다 (docs/mac.md). */
+    private val server: () -> String = { "" },
     /** 권한을 확인하고 없으면 사용자에게 묻는다. 모두 허용되면 true. */
     private val permit: suspend (Array<String>) -> Boolean,
 ) : Phone {
@@ -480,6 +482,23 @@ class AndroidPhone(
         }
         val fixed = if (rest != null && days.isNotEmpty()) listOf(days[0].copy(rain = rest)) + days.drop(1) else days
         Forecast(now.getDouble("temperature_2m"), now.getDouble("apparent_temperature"), now.getInt("weather_code"), fixed)
+    }
+
+    override suspend fun mac(action: String, value: String): org.json.JSONObject = withContext(Dispatchers.IO) {
+        val c = java.net.URL(server().replace(Regex(":8080$"), ":8081") + "/run").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 5_000
+        c.readTimeout = 15_000
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.setRequestProperty("Authorization", "Bearer ${Keys.model}")
+        c.setRequestProperty("Content-Type", "application/json")
+        try {
+            c.outputStream.use { it.write(org.json.JSONObject().put("action", action).put("value", value).toString().toByteArray()) }
+            val ok = c.responseCode == 200
+            val body = org.json.JSONObject((if (ok) c.inputStream else c.errorStream).bufferedReader().readText())
+            if (!ok) throw MacRefused(body.optString("error", "맥이 거절했습니다"))
+            body
+        } finally { c.disconnect() }
     }
 
     /** 네이버 검색 (NAVER API HUB, 네이버 클라우드). 2026-07-31부터 새 열쇠는 개발자센터(openapi.naver.com)가 아니라 여기서만 받는다. 보내는 것은 검색어뿐이다. 굵게(<b>)와 &amp; 같은 HTML은 글로 바꾼다. */

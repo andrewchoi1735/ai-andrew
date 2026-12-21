@@ -23,3 +23,8 @@
 엄마한테 좀 늦는다고 문자 보내 줘	contacts_find sms_send	sms_send.text~늦 sms_send.text!~보내
 저녁 6시에 서울역 날씨 다시 보고 알려 줘	watch	watch.what=날씨 watch.at~2026-11-27T18:00 watch.place~서울역
 오늘 만 보 못 채우면 밤 9시에 알려 줘	watch	watch.what=걸음 watch.at~2026-11-27T21:00
+맥 소리 꺼 줘	mac	mac.action=volume mac.value=0
+맥 배터리 얼마나 남았어?	mac	mac.action=status
+맥에서 유튜브 틀어 줘	mac	mac.action=open mac.value~youtube
+맥 화면 잠가 줘	mac	mac.action=lock
+맥에서 크롬 꺼 줘	mac	mac.action=quit mac.value~Chrome

@@ -202,6 +202,7 @@ private fun doingTool(tool: String) = when (tool) {
     "translate" -> "번역하는 중"
     "remember", "forget" -> "기억 정리하는 중"
     "watch" -> "알려 줄 것 맞추는 중"
+    "mac" -> "맥에 시키는 중"
     else -> "생각하는 중"
 }
 

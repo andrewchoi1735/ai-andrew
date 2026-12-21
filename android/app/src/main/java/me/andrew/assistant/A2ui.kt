@@ -600,7 +600,7 @@ data class Detail(
 ) {
     companion object {
         fun from(props: JSONObject): Detail? {
-            val kind = props.optString("kind").takeIf { it in setOf("alarm", "timer", "location", "photo", "route", "weather", "date", "taxi") } ?: return null
+            val kind = props.optString("kind").takeIf { it in setOf("alarm", "timer", "location", "photo", "route", "weather", "date", "taxi", "mac") } ?: return null
             val lines = props.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.optString(it).take(60) } }.orEmpty().take(4)
             return Detail(
                 kind, props.optString("title").take(30).ifBlank { return null }, props.optString("value").take(30), lines,
@@ -709,7 +709,7 @@ private fun DetailFooter(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen
             else if (d.kind == "weather") context.packageManager.getLaunchIntentForPackage(SAMSUNG_WEATHER)?.let { app ->
                 TextButton(onClick = { open(context, app) }) { Text("날씨 앱에서 보기  ›", fontWeight = FontWeight.SemiBold) }
             }
-            else if (!undone && d.kind != "date") TextButton(onClick = {
+            else if (!undone && d.kind != "date" && d.kind != "mac") TextButton(onClick = {
                 open(context, when (d.kind) {
                     "alarm" -> Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
                     "timer" -> Intent(android.provider.AlarmClock.ACTION_SHOW_TIMERS)
@@ -729,10 +729,10 @@ private fun DetailFooter(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen
 /** 카드 꼬리표. */
 private val kinds = mapOf(
     "alarm" to "알람", "timer" to "타이머", "location" to "위치", "photo" to "사진", "route" to "길찾기",
-    "weather" to "날씨", "date" to "날짜", "taxi" to "택시",
+    "weather" to "날씨", "date" to "날짜", "taxi" to "택시", "mac" to "맥",
 )
 
-private val words = setOf("location", "route", "date", "taxi")
+private val words = setOf("location", "route", "date", "taxi", "mac")
 
 /** 길찾기: 깔려 있는 지도 앱마다 버튼. 출발은 지도 앱이 아는 지금 위치. 둘 다 없으면 다른 지도 앱(geo:)으로. */
 @Composable
