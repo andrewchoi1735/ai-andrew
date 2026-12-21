@@ -107,7 +107,7 @@ Not out of the box. The app is built around one principle — chats and personal
 If you do this, your chats, calendar, messages and health records will be sent to that company.
 
 **Can I control my Mac from the phone?**
-Only five fixed things: read battery, volume and the front app; change the volume; turn the screen off; open an app or a web address; quit an app. `control.py` on the Mac decides what is allowed and never goes through a shell. Finding and pressing on-screen buttons by name is only designed so far ([docs/mac.md](docs/mac.md), Korean).
+Only five fixed things: read battery, volume and the front app; change the volume; turn the screen off; open an app or a web address; quit an app. `control.py` on the Mac decides what is allowed and never goes through a shell. Finding and pressing on-screen buttons by name was measured and left out: the current model managed half the tasks and was slow ([docs/mac.md](docs/mac.md), Korean).
 
 **Does it work on a Galaxy Watch?**
 The code is all there, but it has not been checked on a real watch yet; the screens were checked on the Wear OS emulator. The watch never talks to the Mac directly — it always goes through the phone. Sleep and heart rate flow watch → Samsung Health → Health Connect, where the phone app reads them.

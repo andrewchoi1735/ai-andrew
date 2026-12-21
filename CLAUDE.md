@@ -41,7 +41,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 
 시스템 프롬프트와 도구 정의는 요청마다 같아야 한다 (기억이 바뀔 때만 예외). 바뀌면 llama-server의 프롬프트 캐시가 깨져 첫 답이 수십 초 걸린다. 바뀌는 값(지금 시각)은 사용자 말에 붙인다.
 
-**맥 조종.** `POST http://<같은 맥>:8081/run`, 같은 열쇠(Bearer), 본문 `{"action", "value"}`. 앱이 지금 쓰는 모델 서버 맥으로 간다. 명령(`status`, `volume`, `lock`, `open`, `quit`)과 입력 검사는 `mac/control.py`가 정하고, 틀리면 400과 `{"error": 이유}`(앱이 모델에 넘긴다). 표와 B(화면을 보고 누르기) 설계는 [docs/mac.md](docs/mac.md). 맥에서 `python3 mac/control.py`로 켠다.
+**맥 조종.** `POST http://<같은 맥>:8081/run`, 같은 열쇠(Bearer), 본문 `{"action", "value"}`. 앱이 지금 쓰는 모델 서버 맥으로 간다. 명령(`status`, `volume`, `lock`, `open`, `quit`)과 입력 검사는 `mac/control.py`가 정하고, 틀리면 400과 `{"error": 이유}`(앱이 모델에 넘긴다). 표와 B(화면을 보고 누르기)는 재 보고 접었다 (과제 50%, 한 걸음 9초). 설계와 측정은 [docs/mac.md](docs/mac.md). 맥에서 `python3 mac/control.py`로 켠다.
 
 **A2UI 카드.** 카드 도구(`show_*`)의 입력이 그대로 카드의 속성이 된다. 앱 안에서 아래 메시지로 바꿔 렌더러에 넘긴다.
 
