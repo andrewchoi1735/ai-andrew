@@ -236,11 +236,14 @@ class Widget : AppWidgetProvider() {
         suspend fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, Widget::class.java))
-            if (ids.isEmpty()) return
             val phone = quietPhone(context)
             val now = LocalDateTime.now()
             val events = runCatching { phone.events(now, now.toLocalDate().plusDays(1).atStartOfDay()) }.getOrNull()
             val steps = runCatching { phone.health(now.toLocalDate()).steps }.getOrNull()
+            // 워치의 타일과 시계 화면 조각도 같은 때 같은 글로 (캘린더를 못 읽으면 워치의 글을 지우지 않는다)
+            // ponytail: 30분마다는 위젯이 있을 때만이다. 위젯이 없으면 답할 때만 바뀐다. 필요해지면 예약 작업을 둔다
+            if (events != null) sendGlance(context, watchGlance(events, steps, now))
+            if (ids.isEmpty()) return
             val (headline, sub) = if (events == null) "캘린더를 볼 수 없어요" to "앱을 열어 권한을 허용해 주세요" else glance(events, now)
             val views = RemoteViews(context.packageName, R.layout.widget).apply {
                 // 시각은 넣지 않는다: 30분마다 새로 그려 늘 늦은 시각이 보인다

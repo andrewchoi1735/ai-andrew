@@ -1073,6 +1073,21 @@ class WatchCardTest {
         assertNull(watchCard(JSONObject()))
     }
 
+    @Test fun glanceIsTheNextTimedEvent() {
+        val now = LocalDateTime.of(2026, 12, 21, 14, 0)
+        val events = listOf(
+            Event("생일", now.toLocalDate().atStartOfDay(), now.toLocalDate().plusDays(1).atStartOfDay(), "", allDay = true),
+            Event("회의", now.minusMinutes(30), now.plusMinutes(30), "", false),
+            Event("필라테스", now.plusHours(8), now.plusHours(9), "", false),
+            Event("", now.plusHours(3), now.plusHours(4), "", false),
+        )
+        val (title, at, steps) = watchGlance(events, 3120, now)
+        assertEquals("(제목 없음)", title)
+        assertEquals(now.plusHours(3).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), at)
+        assertEquals(3120L, steps)
+        assertEquals(Triple("", 0L, -1L), watchGlance(events.take(2), null, now))
+    }
+
     @Test fun longAnswersAreCutForTheWatch() {
         assertEquals("짧은 답", watchAnswer("짧은 답", null).getString("said"))
         assertFalse(watchAnswer("짧은 답", null).has("card"))

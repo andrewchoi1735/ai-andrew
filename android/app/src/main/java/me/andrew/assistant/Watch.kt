@@ -1,7 +1,9 @@
 package me.andrew.assistant
 
 import com.google.android.gms.tasks.Tasks
+import android.content.Context
 import com.google.android.gms.wearable.MessageEvent
+import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.runBlocking
@@ -10,7 +12,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * 워치의 말을 받는다 (docs/watch.md W3). 워치가 `/ask`로 들은 말을 보내면 휴대폰의 비서가 같은 게이트로 처리하고,
@@ -30,6 +34,7 @@ class WatchListener : WearableListenerService() {
         val answer = runBlocking { withTimeoutOrNull(120_000) { answer(text) { send("/doing", it) } } }
             ?: watchAnswer("휴대폰에서 답이 늦어져 멈췄어요. 다시 말해 주세요.", null)
         send("/answer", answer.toString())
+        runBlocking { Widget.refresh(this@WatchListener) } // 일정이 바뀌었을 수 있다 (위젯과 워치의 쓱 보기 글)
     }
 
     private suspend fun answer(text: String, doing: (String) -> Unit): JSONObject {
@@ -87,6 +92,29 @@ class WatchListener : WearableListenerService() {
         }
         return watchAnswer(said.ifEmpty { notices.lastOrNull().orEmpty() }, cards.lastOrNull())
     }
+}
+
+/** 워치의 쓱 보기 글: 다음 일정(종일 빼고)의 제목과 시작 시각(epoch ms), 오늘 걸음(-1은 모름). 일정이 없으면 제목은 빈 문자열. */
+fun watchGlance(events: List<Event>, steps: Long?, now: LocalDateTime): Triple<String, Long, Long> {
+    val next = events.filter { !it.allDay && it.start.isAfter(now) }.minByOrNull { it.start }
+    return Triple(
+        next?.title?.ifBlank { "(제목 없음)" }.orEmpty(),
+        next?.start?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli() ?: 0,
+        steps ?: -1,
+    )
+}
+
+/**
+ * 쓱 보기 글을 워치에 넣는다 (`/glance` 데이터, docs/watch.md W1). 워치가 떨어져 있으면 이어질 때 간다.
+ * 같은 글이면 Data Layer가 다시 보내지 않는다. 워치나 Play 서비스가 없으면 아무 일도 하지 않는다.
+ */
+suspend fun sendGlance(context: Context, g: Triple<String, Long, Long>) {
+    val req = PutDataMapRequest.create("/glance").apply {
+        dataMap.putString("title", g.first)
+        dataMap.putLong("at", g.second)
+        dataMap.putLong("steps", g.third)
+    }.asPutDataRequest().setUrgent()
+    runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Tasks.await(Wearable.getDataClient(context).putDataItem(req)) } }
 }
 
 /** 워치로 보내는 답: 비서의 말(길면 앞부분)과 마지막 카드를 줄인 것. */

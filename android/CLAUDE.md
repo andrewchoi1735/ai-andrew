@@ -34,7 +34,7 @@ app/src/main/java/me/andrew/assistant/
   Agent.kt         시스템 프롬프트, 맥의 모델 호출(Llm), 에이전트 루프
   A2ui.kt          A2UI 메시지 만들기와 카드 렌더러
   AndroidPhone.kt  실제 휴대폰: 권한 묻기와 캘린더 조회·쓰기, 열쇠(Keys)
-  Watch.kt         워치의 말 받기(WatchListener, /ask → /doing·/answer)와 카드를 워치용 세 칸으로 줄이기(watchCard)
+  Watch.kt         워치의 말 받기(WatchListener, /ask → /doing·/answer)와 카드를 워치용 세 칸으로 줄이기(watchCard), 쓱 보기 글 넣기(/glance, sendGlance)
   Background.kt    앱 밖에서 도는 것: 아침 브리핑(Morning, MorningReceiver)과 홈 화면 위젯(Widget). 모델을 부르지 않는다
   Motion.kt        움직임: 떠오르기(rise), 누름(press), 타자(Typewriter), 훑는 빛, 점, 이퀄라이저, 자라기(grow). Compose 기본 애니메이션만
   MainActivity.kt  대화 화면
@@ -46,7 +46,7 @@ wear/src/main/java/me/andrew/assistant/wear/
   Main.kt          워치 앱 화면: 처음(마스코트, 다음 일정, 걸음, [말하기]), 기다리는 중, 답(이름표, 제목, 큰 값, 줄 셋, 비서의 말, 아래 [말하기]). 들은 말을 휴대폰에 `/ask`로 보내고 `/doing`·`/answer`를 받는다
   Tile.kt          타일 (ProtoLayout Material 3). 마스코트는 Pet.kt를 PNG로 그려 넣는다
   Complications.kt 시계 화면 조각: 다음 일정(SHORT_TEXT, LONG_TEXT), 걸음(RANGED_VALUE 고리, SHORT_TEXT)
-  Glance.kt        쓱 보기 글(다음 일정, 걸음)의 저장과 타일·조각 새로 그리기 요청. 지금은 예시만 넣는다
+  Glance.kt        쓱 보기 글(다음 일정, 걸음)의 저장과 타일·조각 새로 그리기 요청. GlanceListener가 휴대폰의 `/glance`를 받는다
 ```
 
 ## Domain Rules
@@ -60,7 +60,7 @@ wear/src/main/java/me/andrew/assistant/wear/
 - 건강은 Health Connect 플랫폼 API(`HealthConnectManager`)로 읽는다. 라이브러리를 넣지 않는다. 삼성 헬스가 Health Connect에 쓰도록 휴대폰에서 켜고, 삼성 헬스에서 한 번 동기화해야 기록이 들어온다(켜기만 하면 비어 있다). 삼성 헬스는 걸음을 하루짜리 기록 하나로 쓴다. 권한 창이 뜨려면 `AndroidManifest`의 `VIEW_PERMISSION_USAGE` activity-alias가 있어야 한다. 수면은 깬 날짜에 붙인다(삼성 헬스와 같다).
 - 알람·타이머는 우리 앱이 울리지 않고 휴대폰 시계 앱에 `AlarmClock` 인텐트로 맡긴다(`EXTRA_SKIP_UI`). 되돌리기는 없다: 삼성 시계는 `DISMISS_ALARM`에 알람 목록만 열고 `DISMISS_TIMER`는 도는 타이머도 울리는 타이머도 그대로 둔다 (2026-12-16 휴대폰에서 확인). 카드가 "되돌렸어요"라고 거짓말하지 않게 버튼을 뺐다 (`alarmSetsAndShowsWithoutAFakeUndo`). 위치는 `ACCESS_COARSE_LOCATION`만 받는다.
 - 사진: 입력창의 카메라 버튼으로 찍거나(`TakePicture`, `FileProvider`) 앨범(사진 선택기, 권한 없음)에서 고른다. `ImageDecoder`로 방향을 맞추고 1024px로 줄여 `filesDir/photos`에 둔다. 모델에는 그 차례에만 보내고 `Agent`가 끝나면 기록에서 뺀다.
-- 아침 브리핑과 위젯은 맥 없이 돈다: 앱이 캘린더와 건강 기록을 직접 읽고 글은 `morning()`, `glance()`가 만든다. 앱 밖에서는 권한을 묻지 못하니 이미 허용된 것만 쓴다(`quietPhone`). 건강 기록을 앱 밖에서 읽으려면 `READ_HEALTH_DATA_IN_BACKGROUND`가 있어야 하고, 아침 브리핑을 켤 때 묻는다. 아침 알림은 정확한 알람 권한 없이 5분 창(`setWindow`)으로 예약하고, 휴대폰을 다시 켜면 `MorningReceiver`가 다시 예약한다. 위젯은 30분마다, 그리고 앱이 답할 때마다 새로 그린다. 위젯의 마이크는 `listen` 엑스트라로 앱을 열어 바로 듣는다 (`launchMode="singleTask"`).
+- 아침 브리핑과 위젯은 맥 없이 돈다: 앱이 캘린더와 건강 기록을 직접 읽고 글은 `morning()`, `glance()`가 만든다. 앱 밖에서는 권한을 묻지 못하니 이미 허용된 것만 쓴다(`quietPhone`). 건강 기록을 앱 밖에서 읽으려면 `READ_HEALTH_DATA_IN_BACKGROUND`가 있어야 하고, 아침 브리핑을 켤 때 묻는다. 아침 알림은 정확한 알람 권한 없이 5분 창(`setWindow`)으로 예약하고, 휴대폰을 다시 켜면 `MorningReceiver`가 다시 예약한다. 위젯은 30분마다, 그리고 앱이 답할 때마다 새로 그린다. 그때 워치의 쓱 보기 글(`watchGlance`: 다음 일정 제목·시작, 걸음)도 `/glance`로 넣는다 (같은 글이면 Data Layer가 보내지 않는다. 위젯이 없으면 답할 때만). 위젯의 마이크는 `listen` 엑스트라로 앱을 열어 바로 듣는다 (`launchMode="singleTask"`).
 - 첫 화면: 상자 없는 인사 글과 날짜, 마스코트(`LivelyPet`, 길게 누르면 듣는 얼굴을 하고 음성으로 말하기, 톡 치거나 쓰다듬으면 반응), 먼저 챙겨 주기를 모은 흰 카드 하나(줄마다 "준호 전화를 못 받았어요" / "15:22" 두 줄과 그 아래 버튼), 오늘 남은 일정 카드. 3시간 안의 다음 일정(`Nudge.soon`)은 일정 카드에 이미 있어 글은 쓰지 않고 버튼만 카드 바로 위에 "다음 일정 [가는 길] [30분 전 알람]"으로 둔다 (아래에 두면 화면 밖으로 밀렸다). 그다음 아래에 "이렇게 말해 보세요" 예시(`quick`, 누르면 바로 묻는다)와 [더 보기]. 챙길 것이나 일정이 있으면 예시는 옆으로 넘기는 한 줄이다 (두 줄이면 일정 카드가 가려졌다). 상자를 늘리지 않는다 (2026-12-18, 처음 쓰는 사람이 한눈에 보게). [더 보기]는 사용 예시 화면(`Guide`, `guide`)을 연다: 설정과 같은 모양으로 [‹ 처음으로], 큰 제목, 묶음마다 민트 제목과 흰 카드(`Group`)에 예시 말과 짧은 안내. "모든 걸 한다"가 아니라 "이렇게도 쓸 수 있다"만 보여 준다. 다른 앱을 여는 기능은 "그 앱을 열어 줘요"처럼 안내 한 줄로만 적는다. 사진 예시는 찍자마자 그 말로 묻는다(`autoAsk`). 앱을 열면 30분 안에 하던 대화만 이어서 열고, 그보다 오래됐으면 첫 화면으로 연다.
 - 기다리는 줄(`Working`)은 생각하는 얼굴의 작은 마스코트와 하는 일을 보여 준다(`doingText`): 검색이면 검색어, 도구 뒤에는 "찾은 것 정리하는 중", 5초가 넘으면 지난 초. 검색 답은 15~30초 걸린다.
 - 윗줄의 점과 글은 맥 연결 상태다(연결하는 중, 맥과 연결됨, 맥에 닿지 않아요). 닿지 않으면 졸고 있는 마스코트의 `Offline` 띠와 [다시 시도]. 모델을 기다리는 동안 보내기 버튼이 멈추기(■)가 되고, 멈추면 늦게 온 답은 버린다(`job` 취소). 보내기에 실패하면 보낸 말과 사진을 입력창에 되돌린다. 비서의 말은 길게 누르면 복사된다.
@@ -104,7 +104,7 @@ wear/src/main/java/me/andrew/assistant/wear/
 
 ## 워치
 
-- 갤럭시 워치(Wear OS 6)용. applicationId가 휴대폰 앱과 같다 (Data Layer는 서명이 같은 같은 앱끼리만 주고받는다). [말하기]로 들은 말을 휴대폰에 보내고 답을 받는다 (W3). 쓱 보기 글(타일, 시계 화면 조각)은 아직 예시뿐이다 (`/glance`는 다음).
+- 갤럭시 워치(Wear OS 6)용. applicationId가 휴대폰 앱과 같다 (Data Layer는 서명이 같은 같은 앱끼리만 주고받는다). [말하기]로 들은 말을 휴대폰에 보내고 답을 받는다 (W3). 쓱 보기 글(타일, 시계 화면 조각)은 휴대폰이 위젯을 새로 그릴 때 `/glance` 데이터로 넣는다. 지난 일정은 다음 글이 올 때까지 "남은 일정 없음"이다.
 - 검은 바탕에 민트 한 색. 휴대폰의 민트(#1F7F5C)는 검은 바탕에서 어두워 #6ED3AC를 쓴다. 타일은 워치의 테마 색(보라)을 끄고(`allowDynamicTheme = false`) 같은 민트를 넣는다.
 - 한 화면에 한 가지: 큰 값 하나와 말 한 줄, 아래 버튼(`EdgeButton`) 하나. 버튼 글은 다섯 자 안쪽 ("휴대폰에서 지도"는 두 줄로 꺾였다).
 - 목록은 `ScalingLazyColumn`에 `autoCentering = null`과 세로 가운데 정렬. 가운데 맞춤을 켜 두면 목록이 끝에 있지 않다고 보고 아래 버튼이 접혀 글이 사라졌다.
