@@ -618,8 +618,9 @@ class MainActivity : ComponentActivity() {
                         },
                         image = picture?.let { android.util.Base64.encodeToString(withContext(Dispatchers.IO) { it.readBytes() }, android.util.Base64.NO_WRAP) },
                     ) }
-                    // 기억이 바뀌었으면 다음 질문 전에 새 기억으로 맥의 캐시를 채워 둔다 (답을 읽는 동안)
-                    if (agent.stale) scope.launch { runCatching { agent.warm() } }
+                    // 기록이 차면 앞부분을 요약으로 바꾸고, 기억이 바뀌었으면 새 기억으로, 다음 질문 전에 맥의 캐시를 채워 둔다 (답을 읽는 동안)
+                    if (agent.crowded) scope.launch { Assistant.turns.withLock { runCatching { agent.compact() } } }
+                    else if (agent.stale) scope.launch { runCatching { agent.warm() } }
                 } catch (e: CancellationException) {
                     throw e // 멈추기: 화면은 stop()이 이미 정리했다
                 } catch (_: Exception) {

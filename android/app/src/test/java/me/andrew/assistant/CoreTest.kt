@@ -189,6 +189,47 @@ class AgentTest {
         assertEquals("S\n- 커피는 라떼", heads.last())
     }
 
+    @Test fun crowdedHistoryIsSummarizedBehindAndWarmed() = runBlocking {
+        val asked = mutableListOf<JSONArray>() // 요약을 물은 요청
+        val warmed = mutableListOf<JSONArray>()
+        var toolInstead = false
+        val agent = Agent(
+            { m, _ ->
+                val last = m.getJSONObject(m.length() - 1).getString("content")
+                if (last.startsWith("(기록 정리")) {
+                    asked += JSONArray(m.toString()) // 기록의 말을 그대로 들고 있어 나중에 요약이 붙는다
+                    if (toolInstead) JSONObject().put("role", "assistant").put("content", "")
+                        .put("tool_calls", JSONArray().put(JSONObject().put("id", "1").put("function", JSONObject().put("name", "weather").put("arguments", "{}"))))
+                    else JSONObject().put("role", "assistant").put("content", "부산 날씨를 물었고 맑았다.")
+                } else JSONObject().put("role", "assistant").put("content", "답이에요. ".repeat(10))
+            },
+            Gate(emptyList()) { _, _ -> false }, system = { "S" }, prefill = { warmed += JSONArray(it.toString()) },
+        )
+        agent.maxChars = 2_000
+        var n = 0
+        while (!agent.crowded) agent.send("질문 ${++n} " + "가".repeat(60), {})
+        val before = agent.history.toString()
+        agent.compact()
+        // 요약은 지금 기록 그대로 끝에 부탁을 붙여 묻는다: 맥이 기록을 다시 읽지 않는다
+        val q = asked.single()
+        assertEquals(before, JSONArray((1 until q.length() - 1).map { q.get(it) }).toString())
+        // 남긴 첫 말은 사용자 말이고 요약이 붙는다. 뒤쪽 절반만 남는다
+        val first = agent.history.getJSONObject(0)
+        assertEquals("user", first.getString("role"))
+        assertTrue(first.getString("content").startsWith("[앞 대화 요약]\n부산 날씨를 물었고 맑았다.\n\n[지금:"))
+        assertTrue(agent.history.toString().length < 1_200)
+        assertTrue(agent.history.toString().contains("질문 $n "))
+        assertFalse(agent.crowded)
+        // 잘린 새 기록으로 맥의 캐시를 채운다
+        assertEquals(agent.history.toString(), JSONArray((1 until warmed.single().length() - 1).map { warmed.single().get(it) }).toString())
+        // 모델이 요약 대신 도구를 부르면 요약 없이 자르기만 한다
+        toolInstead = true
+        while (!agent.crowded) agent.send("질문 ${++n} " + "가".repeat(60), {})
+        agent.compact()
+        assertFalse(agent.history.getJSONObject(0).getString("content").startsWith("[앞 대화 요약]"))
+        assertFalse(agent.crowded)
+    }
+
     @Test fun photoGoesToTheModelOnceThenLeavesHistory() = runBlocking {
         val seen = mutableListOf<String>()
         val agent = Agent({ m, _ -> seen += m.toString(); JSONObject().put("role", "assistant").put("content", "수국이에요.") }, Gate(emptyList()) { _, _ -> false })

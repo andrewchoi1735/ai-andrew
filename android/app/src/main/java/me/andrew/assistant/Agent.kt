@@ -224,7 +224,7 @@ class Agent(
                 .put(JSONObject().put("type", "text").put("text", words))
                 .apply { if (look != null) put(JSONObject().put("type", "text").put("text", PHOTO_RULE).put("rule", true)) }),
         )
-        // ponytail: 오래된 말부터 글자 수로 잘라 낸다 (맥의 문맥 32k). 요약은 하지 않는다.
+        // 보통은 차례가 끝난 뒤 [compact]가 앞부분을 요약으로 바꿔 넘치지 않는다. 그 전에 말했거나 한 차례가 길어 넘치면 오래된 말부터 자른다.
         // 앞을 자르면 맥이 기록 전체를 다시 읽는다 (8K 문맥에서 27초). 넘칠 때 3분의 2까지 한 번에 잘라 몇 차례에 한 번만 그렇게 한다.
         val keep = if (size() > maxChars) maxChars * 2 / 3 else Int.MAX_VALUE
         while (history.length() > 1 && (size() > keep || history.getJSONObject(0).getString("role") != "user")) history.remove(0)
@@ -274,6 +274,28 @@ class Agent(
         } finally {
             dropImages()
         }
+    }
+
+    /** 기록이 한도의 4분의 3을 넘으면 참. 차례가 끝난 뒤 화면이 [compact]를 뒤에서 부른다. */
+    val crowded get() = size() > maxChars * 3 / 4
+
+    /**
+     * 기록의 앞부분을 모델이 쓴 몇 줄의 요약으로 바꾸고 맥이 새 기록을 미리 읽게 한다 ([warm]). 차례가 끝난 뒤 뒤에서 부른다.
+     * 뒤쪽을 한도의 절반까지 남기고 요약은 남긴 첫 사용자 말 앞에 붙인다 (기록과 함께 휴대폰에 저장된다). 요약은 지금 기록 그대로 끝에 부탁을 붙여 물어
+     * 맥이 다시 읽지 않는다. 자르기만 하면 "정리해 줘"에 앞 얘기를 몰랐다. 앞을 바꾸면 맥이 기록을 처음부터 다시 읽는데 그것도 다음 말 전에 끝난다.
+     */
+    suspend fun compact() {
+        val cut = (1 until history.length()).firstOrNull { i ->
+            history.getJSONObject(i).optString("role") == "user" && JSONArray((i until history.length()).map { history.get(it) }).toString().length <= maxChars / 2
+        } ?: return
+        val first = history.getJSONObject(cut)
+        val quote = first.optString("content").substringAfter("]\n").take(40)
+        val ask = "(기록 정리: 이 말에는 답하지 말고, 처음부터 \"$quote\" 앞까지의 대화를 나중에 이어 갈 수 있게 요약하세요. 사용자가 물은 것과 찾은 이름·숫자·시각·한 일만 3~5줄로, 한 줄에 하나씩.)"
+        val reply = korean(prompt(sent).put(message("user", ask))) {}
+        val summary = if (reply.has("tool_calls")) "" else reply.optString("content").trim()
+        repeat(cut) { history.remove(0) }
+        if (summary.isNotEmpty()) first.put("content", "[앞 대화 요약]\n$summary\n\n${first.optString("content")}")
+        warm()
     }
 
     /** 기록의 글자 수. 사진은 세지 않는다 (이번 차례가 끝나면 빠진다). */

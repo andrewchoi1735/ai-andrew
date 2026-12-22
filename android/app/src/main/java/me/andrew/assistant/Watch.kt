@@ -41,8 +41,11 @@ class WatchListener : WearableListenerService() {
         val answer = runBlocking { withTimeoutOrNull(240_000) { answer(text) { send("/doing", it) } } }
             ?: watchAnswer("휴대폰에서 답이 늦어져 멈췄어요. 다시 말해 주세요.", null)
         send("/answer", answer.toString())
-        // 기억이 바뀌었으면 답을 보낸 뒤 새 기억으로 맥의 캐시를 채워 둔다 (휴대폰 화면과 같다)
-        runBlocking { Assistant.watchAgent.takeIf { it.stale }?.let { runCatching { it.warm() } } }
+        // 기록이 차면 앞부분을 요약으로 바꾸고, 기억이 바뀌었으면 새 기억으로, 답을 보낸 뒤 맥의 캐시를 채워 둔다 (휴대폰 화면과 같다)
+        runBlocking {
+            val a = Assistant.watchAgent
+            if (a.crowded) Assistant.turns.withLock { runCatching { a.compact() } } else if (a.stale) runCatching { a.warm() }
+        }
         runBlocking { Widget.refresh(this@WatchListener) } // 일정이 바뀌었을 수 있다 (위젯과 워치의 쓱 보기 글)
     }
 

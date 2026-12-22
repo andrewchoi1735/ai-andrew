@@ -101,7 +101,9 @@ class LiveTest {
             agent.send(q, { println("  비서: $it") }, now, image = image, photo = { println("  사진 카드: $it") })
             spent += System.currentTimeMillis() - t0
             // 앱처럼 기억이 바뀐 차례 뒤에는 새 기억으로 캐시를 채운다 (사용자가 답을 읽는 동안)
-            if (agent.stale) System.currentTimeMillis().let { t1 -> agent.warm(); println("  뒤에서 채우기 (${System.currentTimeMillis() - t1}ms)") }
+            // 앱처럼 차례 뒤에: 기록이 차면 요약으로 정리, 기억이 바뀌었으면 채우기
+            if (agent.crowded) System.currentTimeMillis().let { t1 -> agent.compact(); println("  뒤에서 정리 (${System.currentTimeMillis() - t1}ms) ${agent.history.getJSONObject(0).getString("content").substringBefore("\n\n[지금").take(400)}") }
+            else if (agent.stale) System.currentTimeMillis().let { t1 -> agent.warm(); println("  뒤에서 채우기 (${System.currentTimeMillis() - t1}ms)") }
             println("  (${spent.last()}ms) 기억=${memory.facts}")
             graded?.first { it.first == q }?.second?.let { want ->
                 val got = called.toSortedSet().joinToString(" ").ifEmpty { "-" }
