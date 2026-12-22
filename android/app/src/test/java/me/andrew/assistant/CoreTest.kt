@@ -154,6 +154,16 @@ class AgentTest {
         assertTrue(agent.history.getJSONObject(agent.history.length() - 2).getString("content").endsWith("안녕"))
     }
 
+    @Test fun trimsInChunksSoTheCacheBreaksRarely() = runBlocking {
+        val firsts = mutableListOf<String>() // 모델이 받은 기록의 첫 말: 바뀔 때마다 맥이 기록을 다시 읽는다
+        val agent = Agent({ m, _ -> firsts += m.getJSONObject(1).toString(); JSONObject().put("role", "assistant").put("content", "네.") }, Gate(emptyList()) { _, _ -> false })
+        agent.maxChars = 2000
+        repeat(40) { agent.send("가".repeat(100) + it, {}) }
+        val breaks = firsts.zipWithNext().count { (a, b) -> a != b }
+        assertTrue("다시 읽기 ${breaks}번", breaks in 1..10) // 한 말씩 잘랐으면 20번이 넘는다
+        assertTrue(agent.history.toString().length < 2000 + 200)
+    }
+
     @Test fun photoGoesToTheModelOnceThenLeavesHistory() = runBlocking {
         val seen = mutableListOf<String>()
         val agent = Agent({ m, _ -> seen += m.toString(); JSONObject().put("role", "assistant").put("content", "수국이에요.") }, Gate(emptyList()) { _, _ -> false })

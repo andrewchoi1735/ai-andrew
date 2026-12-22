@@ -189,8 +189,10 @@ class Agent(
                 .put(JSONObject().put("type", "text").put("text", words))
                 .apply { if (look != null) put(JSONObject().put("type", "text").put("text", PHOTO_RULE).put("rule", true)) }),
         )
-        // ponytail: 오래된 말부터 글자 수로 잘라 낸다 (맥의 문맥 32k). 요약은 하지 않는다. 앞을 자르면 프롬프트 캐시가 한 번 깨진다.
-        while (history.length() > 1 && (size() > maxChars || history.getJSONObject(0).getString("role") != "user")) history.remove(0)
+        // ponytail: 오래된 말부터 글자 수로 잘라 낸다 (맥의 문맥 32k). 요약은 하지 않는다.
+        // 앞을 자르면 맥이 기록 전체를 다시 읽는다 (8K 문맥에서 27초). 넘칠 때 3분의 2까지 한 번에 잘라 몇 차례에 한 번만 그렇게 한다.
+        val keep = if (size() > maxChars) maxChars * 2 / 3 else Int.MAX_VALUE
+        while (history.length() > 1 && (size() > keep || history.getJSONObject(0).getString("role") != "user")) history.remove(0)
         try {
             if (image != null && look != null) {
                 // 사진 질문은 한 번에 답한다. 도구는 부르지 않는다.
