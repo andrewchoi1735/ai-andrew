@@ -495,7 +495,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
         tier = 0,
         description = "번역이나 외국어 뜻풀이를 원문과 번역 카드로 보여 준다. " +
             "\"~를 ○○어로\", \"~에서 ~라고 어떻게 말해?\"는 그 말 전체를 옮긴다 (말 속의 길·가격을 찾지 않고, 이거·여기도 되묻지 않고 그대로: 이거 주세요 → これください). " +
-            "낱말을 옮기지 말고 그 나라 사람이 그 자리에서 실제로 하는 말로 (잘 부탁드립니다 → よろしくお願いします, I'm full → 배불러요).",
+            "낱말을 옮기지 말고 그 나라 사람이 그 자리에서 실제로 하는 말로. 한국어로 옮길 때도 (잘 부탁드립니다 → よろしくお願いします, I'm full → 배불러요, Nice to meet you → 만나서 반가워요).",
         params = schema(
             "original" to text(),
             "translated" to text("번역. 지명·이름도 그 언어 글자로 (강남역 → 江南駅)"),
