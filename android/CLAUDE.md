@@ -101,7 +101,7 @@ wear/src/main/java/me/andrew/assistant/wear/
 - 첫 화면의 요약(`brief()`)은 앱이 캘린더를 직접 읽어 만든다. 모델을 부르지 않는다. 대화에서 요약을 물으면 `calendar_left`가 같은 카드와 `summary()`의 글을 낸다. 개수와 시간 계산은 모델에 맡기지 않는다.
 - 기억(`Memory`)은 `filesDir/memory.json`에 저장하고 `SYSTEM + memory.prompt()`로 모델에 넘긴다. 기억이 바뀐 차례는 시작할 때의 기억으로 끝내고(`send`의 `head`), 끝나서 `stale`이면 화면(워치는 답을 보낸 뒤)이 `warm()`을 뒤에서 부른다 (`memoryChangeWaitsForTheNextTurnAndIsWarmedBehind`). 설정의 "기억"에서 보고 지운다. 카드 없는 1등급 결과는 `screen.notice(text, undo)`로 알린다.
 - 스피커: 휴대폰의 `TextToSpeech`. 켜 두면 모델의 요약 답만 `speakable()`(시각을 "오후 1시 30분"으로, 기호를 뺌)로 읽는다. 카드는 자동으로 읽지 않고 카드의 [듣기]로만 `readout()`을 읽는다. 엔진(삼성·구글), 목소리, 빠르기는 설정의 "읽어 주기"에서 고른다. 인터넷이 필요한 목소리는 보이지 않는다 (P3). 설정은 `SharedPreferences`의 `voice`, `engine`, `voiceName`, `rate`.
-- 서버 목록은 빌드할 때 `~/.config/bonsai/servers`에서 읽어 `BuildConfig.MODEL_URLS`(공백으로 구분)에 넣는다. 없으면 빈 목록이다 (앱은 OFFLINE, 저장소에 주소를 두지 않는다). 앱은 1분마다 목록에서 닿는 첫 맥을 고르고(`server`), 새로 닿으면 `Llm.context()`로 문맥 크기를 읽어 `Agent.fit()`으로 기록 길이를 맞추고 `Agent.warm()`으로 캐시를 채운다. 평문 HTTP는 그 목록의 호스트에만 열린다: 빌드가 `build/generated/net/res/xml/network.xml`을 만든다 (domain이 없는 domain-config는 휴대폰이 거부해 앱이 켜지지 않으니 빈 목록이면 뺀다).
+- 서버 목록은 빌드할 때 `~/.config/bonsai/servers`에서 읽어 `BuildConfig.MODEL_URLS`(공백으로 구분)에 넣는다. 없으면 빈 목록이다 (앱은 OFFLINE, 저장소에 주소를 두지 않는다). 앱은 1분마다 목록에서 닿는 첫 맥을 고르고(`server`), 새로 닿으면 `Llm.context()`로 문맥 크기를 읽어 `Agent.fit()`으로 기록 길이를 맞추고 `Agent.warm()`으로 캐시를 채운다. 그 전에 서버가 막 켜졌으면 `Llm.restore()`가 맥에 남긴 앞부분 캐시(도구 정의와 `SYSTEM`까지)를 불러오거나 만들어 남긴다. 평문 HTTP는 그 목록의 호스트에만 열린다: 빌드가 `build/generated/net/res/xml/network.xml`을 만든다 (domain이 없는 domain-config는 휴대폰이 거부해 앱이 켜지지 않으니 빈 목록이면 뺀다).
 
 ## 워치
 

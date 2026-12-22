@@ -676,7 +676,7 @@ class MainActivity : ComponentActivity() {
                     val up = Assistant.servers.firstOrNull { reachable(it) }
                     if (up != null && (online != true || up != Assistant.server)) {
                         Assistant.server = up
-                        launch { runCatching { agent.fit(Assistant.llm.context()); agent.warm() } }
+                        launch { runCatching { Assistant.llm.restore() }; runCatching { agent.fit(Assistant.llm.context()); agent.warm() } }
                     }
                     online = up != null || (demoing && !intent.getBooleanExtra("offline", false))
                     delay(if (online == true) 60_000L else 15_000L)

@@ -135,7 +135,7 @@ curl -s http://<에어 이름>.<tailnet>.ts.net:8080/health
 cd ~/Andrew/android && ./gradlew assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-앱은 1분마다 목록의 맥에 닿는지 보고, 닿는 첫 맥을 쓴다. 맥북 프로가 꺼져 있으면 1분 안에 에어로 넘어간다. 넘어간 직후 첫 질문은 에어가 캐시를 채우느라 조금 더 걸린다.
+앱은 1분마다 목록의 맥에 닿는지 보고, 닿는 첫 맥을 쓴다. 맥북 프로가 꺼져 있으면 1분 안에 에어로 넘어간다. 넘어간 직후 첫 질문은 에어가 캐시를 채우느라 조금 더 걸린다. 맥마다 앞부분 캐시 파일(약 700MB, `~/.cache/bonsai/slots`)을 처음 한 번 만들고, 다음부터는 서버를 다시 켜도 불러온다.
 
 ## 안 될 때
 

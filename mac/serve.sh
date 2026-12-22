@@ -26,7 +26,12 @@ CTX=${CTX:-$DEFAULT_CTX}
 CACHE=${CACHE:-$DEFAULT_CACHE}
 CKPT=${CKPT:-$DEFAULT_CKPT}
 echo "메모리 ${GB}GB, 문맥 ${CTX}, 프롬프트 보관 ${CACHE}MB, 체크포인트 ${CKPT}개, 주소 $(hostname -s) / $IP" >&2
+# 도구 정의와 시스템 프롬프트까지 읽은 캐시를 앱이 여기에 남기고, 서버를 다시 켜면 불러온다 (Llm.restore, 첫 질문 40초 → 1.4초).
+# 기억과 대화 앞에서 자른 것이라 개인 데이터가 없다 (P3). 하나에 약 700MB라 최근 둘만 남긴다.
+SLOTS="$HOME/.cache/bonsai/slots"
+mkdir -p "$SLOTS"
+ls -t "$SLOTS"/*.bin 2>/dev/null | tail -n +3 | while read -r f; do rm -f "$f"; done
 # caffeinate: 서버가 도는 동안 맥이 잠들지 않게 한다 (화면은 꺼져도 된다). 맥북은 전원에 꽂고 덮개를 연 채로 둔다. 덮으면 잠든다.
 exec caffeinate -is llama-server -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0 \
   --host "127.0.0.1,$IP" --port 8080 --api-key-file "$KEY" \
-  -ngl 99 -fa on -c "$CTX" --cache-ram "$CACHE" --ctx-checkpoints "$CKPT" -np 1 --min-p 0 --top-k 20 --no-webui
+  -ngl 99 -fa on -c "$CTX" --cache-ram "$CACHE" --ctx-checkpoints "$CKPT" -np 1 --min-p 0 --top-k 20 --no-webui --slot-save-path "$SLOTS"

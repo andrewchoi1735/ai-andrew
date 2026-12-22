@@ -35,6 +35,11 @@ Write-Host "메모리 ${GB}GB, 문맥 $Ctx, 프롬프트 보관 ${Cache}MB, 체�
 Add-Type -Namespace Win32 -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
 [Win32.Power]::SetThreadExecutionState([uint32]2147483649) | Out-Null  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
 
+# 도구 정의와 시스템 프롬프트까지 읽은 캐시를 앱이 여기에 남기고, 서버를 다시 켜면 불러온다 (mac/serve.sh와 같다). 최근 둘만 남긴다.
+$Slots = Join-Path $env:LOCALAPPDATA 'bonsai\slots'
+New-Item -ItemType Directory -Force $Slots | Out-Null
+Get-ChildItem $Slots -Filter *.bin | Sort-Object LastWriteTime -Descending | Select-Object -Skip 2 | Remove-Item
+
 & $Llama -hf prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0 `
     --host "127.0.0.1,$IP" --port 8080 --api-key-file $Key `
-    -ngl $Ngl -fa on -c $Ctx --cache-ram $Cache --ctx-checkpoints $Ckpt -np 1 --min-p 0 --top-k 20 --no-webui
+    -ngl $Ngl -fa on -c $Ctx --cache-ram $Cache --ctx-checkpoints $Ckpt -np 1 --min-p 0 --top-k 20 --no-webui --slot-save-path $Slots

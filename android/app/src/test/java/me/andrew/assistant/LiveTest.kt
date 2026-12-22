@@ -88,7 +88,7 @@ class LiveTest {
         // CTX=8192면 그 문맥의 맥에 붙은 것처럼 기록 길이를 맞춘다 (긴 대화 재기)
         System.getenv("CTX")?.toIntOrNull()?.let(agent::fit)
         // WARM=1이면 앱이 맥에 닿았을 때처럼 프롬프트 캐시를 먼저 채운다.
-        if (System.getenv("WARM") == "1") System.currentTimeMillis().let { t0 -> agent.warm(); println("미리 채우기 (${System.currentTimeMillis() - t0}ms)") }
+        if (System.getenv("WARM") == "1") System.currentTimeMillis().let { t0 -> llm.restore(); println("불러오기 (${System.currentTimeMillis() - t0}ms)"); agent.warm(); println("미리 채우기 (${System.currentTimeMillis() - t0}ms)") }
         for (q in asks) {
             // FRESH=1이면 질문마다 새 대화로 (평가 세트)
             if (System.getenv("FRESH") == "1" || graded != null) while (agent.history.length() > 0) agent.history.remove(0)
