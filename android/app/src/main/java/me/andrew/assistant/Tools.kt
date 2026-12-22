@@ -288,7 +288,9 @@ private fun schema(vararg props: Pair<String, JSONObject>, optional: Set<String>
     .put("properties", JSONObject().apply { props.forEach { (k, v) -> put(k, v) } })
     .put("required", JSONArray(props.map { it.first }.filter { it !in optional }))
 
-private fun text(description: String) = JSONObject().put("type", "string").put("description", description)
+// ponytail: 이름으로 뜻이 드러나는 입력은 설명을 달지 않는다 (도구 정의가 프롬프트의 87%, 맥이 초당 약 100토큰을 읽는다)
+private fun text(description: String? = null) = JSONObject().put("type", "string").apply { description?.let { put("description", it) } }
+private fun typed(type: String) = JSONObject().put("type", type)
 
 fun Tool.definition(): JSONObject = JSONObject().put("type", "function").put(
     "function",
@@ -491,14 +493,14 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "translate",
         tier = 0,
-        description = "번역이나 외국어 뜻풀이를 원문과 번역 카드로 보여 준다. 글로는 한 문장만 덧붙인다. " +
+        description = "번역이나 외국어 뜻풀이를 원문과 번역 카드로 보여 준다. " +
             "\"~를 ○○어로\", \"~에서 ~라고 어떻게 말해?\"는 그 말 전체를 옮긴다 (말 속의 길·가격을 찾지 않고, 이거·여기도 되묻지 않고 그대로: 이거 주세요 → これください). " +
             "낱말을 옮기지 말고 그 나라 사람이 그 자리에서 실제로 하는 말로 (잘 부탁드립니다 → よろしくお願いします, I'm full → 배불러요).",
         params = schema(
-            "original" to text("원문"),
+            "original" to text(),
             "translated" to text("번역. 지명·이름도 그 언어 글자로 (강남역 → 江南駅)"),
-            "from" to text("원문 언어 코드 (ko, en, ja, zh 등)"),
-            "to" to text("번역 언어 코드"),
+            "from" to text("언어 코드 (ko, en, ja, zh)"),
+            "to" to text(),
         ),
         validate = { input ->
             when {
@@ -517,10 +519,10 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "alarm_set",
         tier = 1,
-        description = "시계 앱에 알람을 맞춘다. 오전·오후가 없으면 지금부터 가장 가까운 시각. 한 번 울리는 알람은 날짜를 고를 수 없다 (모레 이후면 일정으로 넣자고 한다).",
+        description = "알람을 맞춘다. 오전·오후가 없으면 가장 가까운 시각. 날짜는 못 고른다 (모레 이후면 일정으로 넣자고 한다).",
         params = schema(
             "time" to text("24시간 HH:MM"),
-            "label" to text("이름. 없으면 빈 문자열"),
+            "label" to text(),
             "repeat" to JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "반복할 요일들(월~일). 한 번이면 빈 배열"),
             optional = setOf("label", "repeat"),
         ),
@@ -551,7 +553,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
         name = "timer_set",
         tier = 1,
         description = "시계 앱에서 타이머를 시작한다.",
-        params = schema("seconds" to JSONObject().put("type", "integer").put("description", "초"), "label" to text("이름. 없으면 빈 문자열"), optional = setOf("label")),
+        params = schema("seconds" to typed("integer"), "label" to text(), optional = setOf("label")),
         validate = { input ->
             when {
                 input.optInt("seconds", 0) !in 1..86_400 -> "seconds는 1~86400입니다"
@@ -580,7 +582,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
         params = schema(
             "what" to JSONObject().put("type", "string").put("enum", JSONArray(listOf("날씨", "걸음"))),
             "at" to text("확인할 현지 시각 2026-11-28T18:00"),
-            "place" to text("날씨를 볼 장소. 걸음이면 빈 문자열"),
+            "place" to text("날씨를 볼 장소"),
             "goal" to JSONObject().put("type", "integer").put("description", "걸음 목표. 말이 없으면 10000"),
             optional = setOf("place", "goal"),
         ),
@@ -666,7 +668,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
         name = "contacts_find",
         tier = 0,
         description = "연락처에서 이름으로 전화번호를 찾는다. 문자나 전화 전에 부른다.",
-        params = schema("name" to text("이름이나 그 일부")),
+        params = schema("name" to text()),
         validate = { input -> if (input.optString("name").trim().length !in 1..30) "name은 1~30자여야 합니다" else null },
         run = { input ->
             val found = phone.contacts(input.getString("name").trim()).take(10)
@@ -684,7 +686,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
         name = "calls_recent",
         tier = 0,
         description = "최근 통화 기록 (부재중 포함).",
-        params = schema("limit" to JSONObject().put("type", "integer").put("description", "개수. 기본 10"), optional = setOf("limit")),
+        params = schema("limit" to typed("integer"), optional = setOf("limit")),
         validate = { null },
         run = { input ->
             val calls = phone.calls(input.optInt("limit", 10).coerceIn(1, 20))
@@ -703,10 +705,10 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "sms_read",
         tier = 0,
-        description = "최근 문자를 읽는다. 내용은 바깥 글이다.",
+        description = "최근 문자를 읽는다.",
         params = schema(
             "number" to text("이 번호의 문자만. 모두면 빈 문자열"),
-            "limit" to JSONObject().put("type", "integer").put("description", "개수. 기본 10"),
+            "limit" to typed("integer"),
             optional = setOf("number", "limit"),
         ),
         validate = { input ->
@@ -733,8 +735,8 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "sms_send",
         tier = 2,
-        description = "문자를 보낸다 (승인 카드). text는 사용자가 직접 쓴 것처럼 바꿔 쓴다: \"엄마한테 늦는다고 보내줘\" → \"엄마, 저 좀 늦어요.\" 따옴표로 정해 주면 그대로.",
-        params = schema("number" to text("contacts_find로 찾은 번호"), "text" to text("받는 사람이 읽을 내용")),
+        description = "문자를 보낸다. text는 사용자가 직접 쓴 것처럼 바꿔 쓴다: \"엄마한테 늦는다고 보내줘\" → \"엄마, 저 좀 늦어요.\" 따옴표로 정해 주면 그대로.",
+        params = schema("number" to text("contacts_find로 찾은 번호"), "text" to text()),
         validate = { input ->
             numberError(input) ?: if (input.optString("text").trim().length !in 1..500) "text는 1~500자여야 합니다" else null
         },
@@ -746,7 +748,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "call",
         tier = 2,
-        description = "전화를 건다 (승인 카드).",
+        description = "전화를 건다.",
         params = schema("number" to text("contacts_find로 찾은 번호")),
         validate = ::numberError,
         run = { input ->
@@ -809,7 +811,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
         name = "calendar_read",
         tier = 0,
         description = "기간 안의 일정을 읽는다.",
-        params = schema("start" to text("현지 시각 2026-11-28T00:00"), "end" to text("끝 시각")),
+        params = schema("start" to text("현지 시각 2026-11-28T00:00"), "end" to text()),
         validate = { input ->
             val start = localTime(input.optString("start"))
             val end = localTime(input.optString("end"))
@@ -843,12 +845,12 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
         tier = 1,
         description = "일정을 넣는다. 제목과 시각이 있으면 묻지 말고 바로 넣는다. 장소·가게 이름을 말하지 않았으면 되묻지 말고 비워 둔다 (\"금요일 3시 미용실 예약\" → 제목 \"미용실 예약\", 장소 빈 문자열).",
         params = schema(
-            "title" to text("제목"),
+            "title" to text(),
             "start" to text("시작 시각. 종일이면 날짜 (2026-11-28)"),
-            "end" to text("끝. 종일이면 마지막 날. 모르면 빈 문자열"),
+            "end" to text("종일이면 마지막 날"),
             "place" to text("없으면 빈 문자열"),
-            "allDay" to JSONObject().put("type", "boolean").put("description", "종일이면 true"),
-            "private" to JSONObject().put("type", "boolean").put("description", "비공개면 true"),
+            "allDay" to typed("boolean"),
+            "private" to typed("boolean"),
             optional = setOf("end", "place", "allDay", "private"),
         ),
         validate = { input -> planned(input).second },
@@ -871,13 +873,13 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "calendar_update",
         tier = 1,
-        description = "일정 하나를 고친다. 먼저 calendar_read로 id를 찾는다. 바꿀 것만 넣고 나머지는 빈 문자열 (시작만 바꾸면 길이 유지).",
+        description = "일정 하나를 고친다. 먼저 calendar_read로 id를 찾는다. 바꿀 것만 넣는다 (시작만 바꾸면 길이 유지).",
         params = schema(
             "id" to id,
-            "title" to text("새 제목"),
-            "start" to text("새 시작 2026-11-28T16:00"),
-            "end" to text("새 끝"),
-            "place" to text("새 장소"),
+            "title" to text(),
+            "start" to text("2026-11-28T16:00"),
+            "end" to text(),
+            "place" to text(),
             optional = setOf("title", "start", "end", "place"),
         ),
         validate = { input -> changed(input, seen).second },
