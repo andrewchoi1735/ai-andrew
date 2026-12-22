@@ -618,6 +618,8 @@ class MainActivity : ComponentActivity() {
                         },
                         image = picture?.let { android.util.Base64.encodeToString(withContext(Dispatchers.IO) { it.readBytes() }, android.util.Base64.NO_WRAP) },
                     ) }
+                    // 기억이 바뀌었으면 다음 질문 전에 새 기억으로 맥의 캐시를 채워 둔다 (답을 읽는 동안)
+                    if (agent.stale) scope.launch { runCatching { agent.warm() } }
                 } catch (e: CancellationException) {
                     throw e // 멈추기: 화면은 stop()이 이미 정리했다
                 } catch (_: Exception) {

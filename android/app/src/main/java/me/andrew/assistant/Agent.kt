@@ -160,8 +160,14 @@ class Agent(
     /** 서버의 문맥 크기(토큰)에 기록 길이를 맞춘다. */
     fun fit(context: Int) { maxChars = (MAX_CHARS.toLong() * context / 32_768).toInt() }
 
+    /** 마지막 요청에 쓴 시스템 프롬프트. */
+    private var sent = ""
+
+    /** 기억이 바뀌어 다음 요청에 맥이 기록을 다시 읽어야 하면 참. 차례가 끝난 뒤 화면이 [warm]을 뒤에서 부른다. */
+    val stale get() = system() != sent
+
     /** 모델에 보낼 메시지: 시스템 프롬프트와 지금 기록. */
-    private fun prompt() = JSONArray().put(message("system", system())).also { m -> for (i in 0 until history.length()) m.put(history.get(i)) }
+    private fun prompt(head: String = system()) = JSONArray().put(message("system", head.also { sent = it })).also { m -> for (i in 0 until history.length()) m.put(history.get(i)) }
 
     /** 맥에 닿으면 부른다: 시스템 프롬프트와 지금 기록으로 서버의 프롬프트 캐시를 채워 둔다. */
     suspend fun warm() {
@@ -183,6 +189,8 @@ class Agent(
         grow: (String) -> Unit = {},
     ) {
         val words = "[지금: ${now.format(nowFormat)}]\n$text"
+        // 차례 안에서는 시작할 때의 기억으로 묻는다. 기억을 바꾸면 맥이 기록을 다시 읽어 그 답이 32~38초 걸렸다 ("기억해 줘"). 새 기억은 다음 차례부터 ([stale]).
+        val head = system()
         history.put(
             if (image == null) message("user", words)
             else JSONObject().put("role", "user").put("content", JSONArray()
@@ -198,7 +206,7 @@ class Agent(
             if (image != null && look != null) {
                 // 사진 질문은 한 번에 답한다. 도구는 부르지 않는다.
                 doing("photo")
-                val messages = prompt()
+                val messages = prompt(head)
                 val raw = look(messages).optString("content")
                 val answer = runCatching { JSONObject(raw) }.getOrNull()?.takeIf { it.has("mode") }
                 // 번역은 줄이 카드에 다 있어 한 문장을 앱이 붙인다 (모델이 쓰면 번역을 되풀이하거나 잘린다).
@@ -218,7 +226,7 @@ class Agent(
             repeat(MAX_TURNS) { turn ->
                 // 도구를 부른 뒤에는 "찾은 것 정리하는 중"
                 doing(if (turn == 0) "" else "after")
-                val messages = prompt()
+                val messages = prompt(head)
                 val show = { s: String -> grow(s.replace("**", "").trim()) }
                 val reply = if (foreign.containsMatchIn(text)) model(messages, show) else korean(messages, show)
                 // 마크다운 굵게(**)는 화면에 별표로 보여서 지운다.

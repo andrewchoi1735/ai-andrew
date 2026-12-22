@@ -164,6 +164,31 @@ class AgentTest {
         assertTrue(agent.history.toString().length < 2000 + 200)
     }
 
+    @Test fun memoryChangeWaitsForTheNextTurnAndIsWarmedBehind() = runBlocking {
+        var memory = ""
+        val heads = mutableListOf<String>() // 요청마다 받은 시스템 프롬프트
+        val warmed = mutableListOf<String>()
+        val remember = Tool("remember", 1, "", JSONObject(), { null }, { memory = "\n- 커피는 라떼"; "기억했다" })
+        var calls = 0
+        val agent = Agent(
+            { m, _ ->
+                heads += m.getJSONObject(0).getString("content")
+                if (calls++ == 0) JSONObject().put("role", "assistant").put("content", "")
+                    .put("tool_calls", JSONArray().put(JSONObject().put("id", "1").put("function", JSONObject().put("name", "remember").put("arguments", "{}"))))
+                else JSONObject().put("role", "assistant").put("content", "기억했어요.")
+            },
+            Gate(listOf(remember)) { _, _ -> true }, system = { "S$memory" }, prefill = { warmed += it.getJSONObject(0).getString("content") },
+        )
+        agent.send("라떼 좋아하는 거 기억해 줘", {})
+        assertEquals(listOf("S", "S"), heads) // 기억을 바꾼 차례의 답도 같은 프롬프트: 맥이 다시 읽지 않는다
+        assertTrue(agent.stale)
+        agent.warm()
+        assertEquals(listOf("S\n- 커피는 라떼"), warmed)
+        assertFalse(agent.stale)
+        agent.send("고마워", {})
+        assertEquals("S\n- 커피는 라떼", heads.last())
+    }
+
     @Test fun photoGoesToTheModelOnceThenLeavesHistory() = runBlocking {
         val seen = mutableListOf<String>()
         val agent = Agent({ m, _ -> seen += m.toString(); JSONObject().put("role", "assistant").put("content", "수국이에요.") }, Gate(emptyList()) { _, _ -> false })
