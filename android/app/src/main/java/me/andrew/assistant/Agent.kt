@@ -132,7 +132,8 @@ class Llm(private val base: () -> String, private val key: () -> String, private
 
 /** 사용자가 외국어나 번역을 말했는지. 그러면 한자·가나를 막지 않는다. */
 // "일어", "뜻"은 넣지 않는다: "일찍 일어나는", "무슨 뜻이야?"에 걸려 금지가 풀렸다. 일본어·중국어 낱말의 뜻을 물으면 그 글자가 말에 들어 있다.
-private val foreign = Regex("번역|일본어|중국어|한자|외국어|Japanese|Chinese|[\\u3040-\\u30ff\\u4e00-\\u9fff]")
+// 나라 이름도 넣는다: "일본 식당에서 물 달라고 어떻게 말해?"에 가나를 못 써 로마자로 답했다. "중국집"에도 풀리지만 그 한 차례뿐이다.
+private val foreign = Regex("번역|일본|중국|대만|홍콩|한자|외국어|Japanese|Chinese|[\\u3040-\\u30ff\\u4e00-\\u9fff]")
 
 private val nowFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm (E)", Locale.KOREAN)
 

@@ -37,7 +37,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 | `tools` | 앱의 도구 정의 (OpenAI `function` 형식) |
 | `chat_template_kwargs` | `{"enable_thinking": false}` (P7) |
 | 샘플링 | `temperature` 0.7, `top_p` 0.8, `presence_penalty` 0 (1.5면 이름과 장소를 베껴 쓰다 틀린다) |
-| `logit_bias` | 한자·가나 토큰 5만 9천 개를 `false`(금지)로 (`android/.../assets/cjk-tokens.json`, `mac/cjk-tokens.sh`가 만든다). 모델이 한국어 답에 가끔 한자를 섞어서다 ("온记录입니다"). 사용자가 번역·외국어를 말한 차례와 사진 질문에는 붙이지 않는다. 약 900KB지만 샘플링 값이라 캐시를 깨지 않고 속도도 같다. 모델 파일을 바꾸면 스크립트를 다시 돌린다 |
+| `logit_bias` | 한자·가나 토큰 5만 9천 개를 `false`(금지)로 (`android/.../assets/cjk-tokens.json`, `mac/cjk-tokens.sh`가 만든다). 모델이 한국어 답에 가끔 한자를 섞어서다 ("온记录입니다"). 사용자가 번역·외국어·나라 이름(일본, 중국, 대만, 홍콩)을 말한 차례와 사진 질문에는 붙이지 않는다. 약 900KB지만 샘플링 값이라 캐시를 깨지 않고 속도도 같다. 모델 파일을 바꾸면 스크립트를 다시 돌린다 |
 
 시스템 프롬프트와 도구 정의는 요청마다 같아야 한다 (기억이 바뀔 때만 예외). 바뀌면 llama-server의 프롬프트 캐시가 깨져 첫 답이 수십 초 걸린다. 바뀌는 값(지금 시각)은 사용자 말에 붙인다.
 
