@@ -74,7 +74,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -1314,19 +1317,23 @@ private fun InputBar(
             }
         }
         Spacer(Modifier.width(6.dp))
+        // 입력 상태는 화면이 가진 글([value])과 맞춘다: 밖에서 바꾸면(보낸 뒤 비우기, 실패하면 되돌리기, 음성) 칸에 넣고, 치면 밖에 알린다
+        val field = rememberTextFieldState(value)
+        val typedNow by rememberUpdatedState(onValue)
+        LaunchedEffect(value) { if (field.text.toString() != value) field.setTextAndPlaceCursorAtEnd(value) }
+        LaunchedEffect(field) { snapshotFlow { field.text.toString() }.collect { typedNow(it) } }
         BasicTextField(
-            value,
-            onValue,
+            field,
             Modifier.weight(1f),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
             cursorBrush = SolidColor(Mint),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { onSend() }),
-            maxLines = 5,
-            decorationBox = { field ->
+            onKeyboardAction = { onSend() },
+            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+            decorator = { inner ->
                 Box {
-                    if (value.isEmpty()) Text(if (photo != null) "사진에 대해 물어보세요" else "무엇이든 말해 보세요", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-                    field()
+                    if (field.text.isEmpty()) Text(if (photo != null) "사진에 대해 물어보세요" else "무엇이든 말해 보세요", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                    inner()
                 }
             },
         )

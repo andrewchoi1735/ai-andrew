@@ -47,7 +47,7 @@ class Tile : TileService() {
                 titleSlot = { text((if (g.has) g.until() else "AI 앤드류").layoutString, color = colorScheme.primary) },
                 mainSlot = {
                     LayoutElementBuilders.Column.Builder()
-                        .addContent(LayoutElementBuilders.Image.Builder().setResourceId(PET).setWidth(dp(40f)).setHeight(dp(40f)).build())
+                        .addContent(LayoutElementBuilders.Image.Builder(req.scope).setImageResource(petImage(96), PET).setWidth(dp(40f)).setHeight(dp(40f)).build())
                         .addContent(text((if (g.has) "${g.clock} ${g.title}" else "남은 일정 없음").layoutString, typography = Typography.TITLE_MEDIUM, maxLines = 1, color = colorScheme.onSurface))
                         .addContent(text("오늘 ${g.stepsText} 걸음".layoutString, typography = Typography.BODY_SMALL, color = 0xFFBFC7C3.toInt().argb))
                         .build()
@@ -60,9 +60,6 @@ class Tile : TileService() {
                 .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(layout)).build()
         )
     }
-
-    override fun onTileResourcesRequest(req: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
-        done(ResourceBuilders.Resources.Builder().setVersion(VERSION).addIdToImageMapping(PET, petImage(96)).build())
 
     private fun <T : Any> done(v: T): ListenableFuture<T> = ResolvableFuture.create<T>().apply { set(v) }
 

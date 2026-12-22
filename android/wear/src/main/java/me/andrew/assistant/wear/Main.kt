@@ -91,8 +91,8 @@ class Main : ComponentActivity() {
         }
     }
 
-    override fun onCreate(saved: Bundle?) {
-        super.onCreate(saved)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         take(intent)
         setContent { MaterialTheme(colorScheme = Scheme) { App() } }
     }
