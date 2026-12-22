@@ -670,13 +670,15 @@ class MainActivity : ComponentActivity() {
         }
         // 맥의 서버가 살아 있는지 1분마다 (닿지 않으면 15초마다) 본다. 앱이 화면에 있을 때만.
         // 목록에서 닿는 첫 맥을 쓰고, 새로 닿으면 그 맥의 문맥 크기를 읽고 프롬프트 캐시를 미리 채운다 (첫 질문이 30초 걸리지 않게).
+        // 서버를 다시 켰으면 앱이 닿지 않은 때를 못 봤어도(3초 만에 다시 뜬다) 앞부분 캐시를 불러오고 미리 채운다 (restore).
         LaunchedEffect(checks) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     val up = Assistant.servers.firstOrNull { reachable(it) }
-                    if (up != null && (online != true || up != Assistant.server)) {
+                    if (up != null) {
+                        val new = online != true || up != Assistant.server
                         Assistant.server = up
-                        launch { runCatching { Assistant.llm.restore() }; runCatching { agent.fit(Assistant.llm.context()); agent.warm() } }
+                        launch { if (runCatching { Assistant.llm.restore() }.getOrDefault(false) || new) runCatching { agent.fit(Assistant.llm.context()); agent.warm() } }
                     }
                     online = up != null || (demoing && !intent.getBooleanExtra("offline", false))
                     delay(if (online == true) 60_000L else 15_000L)

@@ -82,17 +82,18 @@ class Llm(private val base: () -> String, private val key: () -> String, private
     /**
      * 서버를 막 켰으면(아직 한 일이 없으면) 도구 정의와 [SYSTEM]까지 읽은 캐시를 맥의 파일에서 불러온다. 없으면 읽혀서 파일로 남긴다
      * (serve.sh의 --slot-save-path). 다시 켠 서버의 첫 질문이 40초 → 1.4초. 기억과 기록 앞에서 자르니 파일에 개인 데이터가 없다 (P3).
-     * 파일 이름은 프롬프트로 정해 도구나 [SYSTEM]이 바뀌면 새로 만든다.
+     * 파일 이름은 프롬프트로 정해 도구나 [SYSTEM]이 바뀌면 새로 만든다. 막 켠 서버였으면 참 (그다음 [Agent.warm]으로 기억과 기록을 채운다).
      */
-    suspend fun restore() {
-        if (JSONArray(call("/slots").second).getJSONObject(0).optInt("id_task", -1) != -1) return // 막 켠 서버에는 id_task가 없다
+    suspend fun restore(): Boolean {
+        if (JSONArray(call("/slots").second).getJSONObject(0).optInt("id_task", -1) != -1) return false // 막 켠 서버에는 id_task가 없다
         val name = JSONObject().put("filename", "p${(SYSTEM + tools).hashCode().toUInt().toString(16)}.bin")
-        if (call("/slots/0?action=restore", name).first == 200) return
+        if (call("/slots/0?action=restore", name).first == 200) return true
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", SYSTEM)).put(JSONObject().put("role", "user").put("content", "안녕"))
         val p = JSONObject(call("/apply-template", JSONObject().put("messages", messages).put("tools", tools).put("chat_template_kwargs", JSONObject().put("enable_thinking", false))).second).getString("prompt")
         // ponytail: 글로 자른다. 끝 토큰이 실제 요청과 같은지 2026-12-22에 확인했다 (3,762토큰). [SYSTEM]의 끝이 다음 글과 한 토큰으로 붙게 바뀌면 이어 읽지 못하고 처음부터 읽는다 (느려질 뿐).
         call("/completion", JSONObject().put("prompt", p.substring(0, p.indexOf(SYSTEM) + SYSTEM.length)).put("n_predict", 0).put("cache_prompt", true))
         call("/slots/0?action=save", name)
+        return true
     }
 
     /** 응답 코드와 본문. [body]가 있으면 POST. */
