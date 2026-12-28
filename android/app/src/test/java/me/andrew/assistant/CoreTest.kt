@@ -1,7 +1,13 @@
 package me.andrew.assistant
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -230,6 +236,73 @@ class AgentTest {
         assertFalse(agent.crowded)
     }
 
+    /** 요약을 기다리는 동안 다른 대화를 열면 그 대화의 앞부분을 지웠다 (2026-12-28). 바꾸었을 때만, 바꾼 기록을 저장하게 한다. */
+    @Test fun compactLeavesAnotherChatAloneAndSaves() = runBlocking {
+        for (switch in listOf(true, false)) {
+            val wait = CompletableDeferred<Unit>()
+            val agent = Agent({ m, _ ->
+                val sum = m.getJSONObject(m.length() - 1).getString("content").startsWith("(기록 정리")
+                if (sum) wait.await()
+                JSONObject().put("role", "assistant").put("content", if (sum) "요약" else "답이에요. ".repeat(10))
+            }, Gate(emptyList()) { _, _ -> false }, system = { "S" })
+            agent.maxChars = 2_000
+            var n = 0
+            while (!agent.crowded) agent.send("질문 ${++n} " + "가".repeat(60), {})
+            var saved: String? = null
+            val job = launch { agent.compact { saved = agent.history.toString() } }
+            yield()
+            val h = agent.history
+            if (switch) { // Assistant.resume과 같은 일
+                repeat(h.length()) { h.remove(0) }
+                repeat(6) { h.put(JSONObject().put("role", "user").put("content", "다른 대화 $it")) }
+            }
+            val opened = h.toString()
+            wait.complete(Unit)
+            job.join()
+            if (switch) { assertEquals(opened, h.toString()); assertNull(saved) }
+            else { assertTrue(saved!!.contains("[앞 대화 요약]")); assertEquals(h.toString(), saved) }
+        }
+    }
+
+    /** 멈춘 뒤에는 남은 도구를 돌리지 않고, 답이 없는 도구 호출을 기록에 남기지 않는다. */
+    @Test fun stoppingRunsNoMoreToolsAndClosesTheCalls() = runBlocking {
+        val ran = mutableListOf<String>()
+        val started = CompletableDeferred<Unit>()
+        fun tool(name: String) = Tool(name, 1, "", JSONObject(), { null }) { ran += name; started.complete(Unit); awaitCancellation() }
+        fun call(name: String) = JSONObject().put("id", name).put("function", JSONObject().put("name", name).put("arguments", "{}"))
+        val agent = Agent({ _, _ -> JSONObject().put("content", "").put("tool_calls", JSONArray().put(call("a")).put(call("b"))) },
+            Gate(listOf(tool("a"), tool("b"))) { _, _ -> false }, system = { "S" })
+        val job = launch { agent.send("해 줘", {}) }
+        started.await()
+        job.cancelAndJoin()
+        assertEquals(listOf("a"), ran)
+        val h = agent.history
+        assertEquals(listOf("a", "b"), (0 until h.length()).map { h.getJSONObject(it) }.filter { it.getString("role") == "tool" }.map { it.getString("tool_call_id") })
+    }
+
+    /** 멈추면 맥이 아직 아무 답도 하지 않았어도 바로 풀리고, 오류가 아니라 취소로 끝난다. */
+    @Test fun stoppingCutsTheConnection() = runBlocking {
+        java.net.ServerSocket(0).use { server ->
+            val reached = CompletableDeferred<Unit>()
+            Thread { runCatching { server.accept().getInputStream().read(); reached.complete(Unit) } }.apply { isDaemon = true }.start()
+            val llm = Llm({ "http://127.0.0.1:${server.localPort}" }, { "k" }, JSONArray())
+            var end: Throwable? = null
+            val job = launch { try { llm.chat(JSONArray(), grow = {}) } catch (e: Throwable) { end = e; throw e } }
+            reached.await()
+            delay(200) // 답을 기다리며 막혀 있게
+            assertNotNull(withTimeoutOrNull(3_000) { job.cancelAndJoin() })
+            assertTrue("$end", end is kotlinx.coroutines.CancellationException)
+        }
+    }
+
+    @Test fun anEmptyReplyOrAStreamErrorIsNotSilent() = runBlocking {
+        val said = mutableListOf<String>()
+        Agent({ _, _ -> JSONObject().put("content", "") }, Gate(emptyList()) { _, _ -> false }, system = { "S" }).send("안녕", { said += it })
+        assertTrue(said.single().contains("다시 말씀해 주세요"))
+        val lines = "data: {\"error\":{\"message\":\"x\"}}\n\n".reader().buffered()
+        assertTrue(runCatching { stream(lines) {} }.exceptionOrNull() is java.io.IOException)
+    }
+
     @Test fun photoGoesToTheModelOnceThenLeavesHistory() = runBlocking {
         val seen = mutableListOf<String>()
         val agent = Agent({ m, _ -> seen += m.toString(); JSONObject().put("role", "assistant").put("content", "수국이에요.") }, Gate(emptyList()) { _, _ -> false })
@@ -440,6 +513,10 @@ class OfflineTest {
         assertEquals(null, say("30분 뒤에 알람")) // 상대 시각과 반복은 모델에 맡긴다
         assertEquals(null, say("평일 7시 알람"))
         assertEquals("calendar_left", say("오늘 남은 일정 알려 줘"))
+        // 끄기·고치기·묻기를 맞추기로 듣지 않는다 ("7시 알람 꺼 줘"에 알람을 새로 맞췄다)
+        for (s in listOf("7시 알람 꺼 줘", "7시 알람 취소해 줘", "7시 알람 8시로 바꿔 줘", "7시 알람 있어?", "3분 타이머 꺼 줘", "타이머 3분 남았어?",
+            "오늘 3시에 회의 일정 넣어 줘", "오늘 일정 취소해 줘", "타이머 99999999999분")) assertEquals(s, null, say(s))
+        assertEquals("calendar_left", say("오늘 일정 있어?"))
         assertEquals(null, say("내일 날씨 어때?"))
     }
 }
@@ -674,6 +751,20 @@ class SpeakableTest {
     }
 }
 
+
+/** 매일 알림의 다음 시각: 5분 창에서 아직 안 울린 오늘 것을 내일로 넘기지 않는다. */
+class DailyTest {
+    private fun at(h: Int, m: Int, day: Int = 28) = LocalDateTime.of(2026, 12, day, h, m)
+    private val half = 7 * 60 + 30
+
+    @Test fun keepsTodaysRingUntilItRang() {
+        assertEquals(at(7, 30), nextDaily(at(7, 0), half, "2026-12-27"))
+        assertEquals(at(7, 30), nextDaily(at(7, 32), half, "2026-12-27")) // 창 안에서 앱을 열었다
+        assertEquals(at(7, 30, 29), nextDaily(at(7, 32), half, "2026-12-28")) // 이미 울렸다
+        assertEquals(at(7, 30, 29), nextDaily(at(9, 0), half, "2026-12-27")) // 너무 늦었다
+        assertEquals(at(23, 58, 27), nextDaily(at(0, 1), 23 * 60 + 58, "2026-12-26")) // 자정을 넘긴 창
+    }
+}
 
 class MorningTest {
     private val now = LocalDateTime.of(2026, 11, 28, 7, 30) // 토요일 아침
@@ -1211,5 +1302,13 @@ class WatchApprovalTest {
         uis.value = phoneScreen(slide = false)
         assertTrue(gate.execute("sms_send", "{}").contains("취소"))
         assertEquals(1, ran)
+    }
+}
+
+/** 끊어 쓴 인증번호도 가린다 (P5). 인증번호 말이 없는 문자는 그대로. */
+class MaskTest {
+    @Test fun hidesSplitCodes() {
+        for (s in listOf("인증번호 123456", "WhatsApp 코드: 123-456", "인증번호 [123 456]")) assertFalse(s, Regex("\\d").containsMatchIn(masked(s)))
+        assertEquals("내일 010-1234-5678로 전화 줘", masked("내일 010-1234-5678로 전화 줘"))
     }
 }

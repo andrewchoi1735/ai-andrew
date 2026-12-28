@@ -1,8 +1,14 @@
 package me.andrew.assistant
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -69,12 +75,29 @@ suspend fun reachable(base: String): Boolean = withContext(Dispatchers.IO) {
 }
 
 /**
+ * [block]이 도는 동안 취소되면(멈추기, 워치의 4분) 연결을 끊어 막힌 읽기를 바로 깨운다. 전에는 맥이 답을 시작할 때까지 풀리지 않아
+ * 다음 말이 그만큼 기다렸다. 끝나면 언제나 끊는다.
+ */
+internal suspend fun <T> HttpURLConnection.cuttable(block: suspend () -> T): T = coroutineScope {
+    val cut = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { disconnect() } }
+    try {
+        block()
+    } catch (e: IOException) {
+        ensureActive() // 우리가 끊어서 난 오류면 취소로 알린다 ("닿지 못했어요"가 아니다)
+        throw e
+    } finally {
+        cut.cancel()
+    }
+}
+
+/**
  * 맥의 llama-server. [ban]은 막을 토큰의 logit_bias 배열 글 (assets/cjk-tokens.json, mac/cjk-tokens.sh가 만든다).
  * 서버 쪽 `--logit-bias`로는 5만 9천 개를 넘길 수 없어(명령 줄 길이) 요청마다 보낸다. 약 900KB.
  */
 class Llm(private val base: () -> String, private val key: () -> String, private val tools: JSONArray, private val ban: String = "") {
-    /** 프롬프트 캐시를 미리 채운다: 같은 앞부분(시스템 프롬프트, 도구 정의, 기록)을 보내고 1토큰만 받는다. 첫 질문이 30초 걸리지 않게. */
-    suspend fun warm(messages: JSONArray) { chat(messages, max = 1) }
+    /** 프롬프트 캐시를 미리 채운다: 같은 앞부분(시스템 프롬프트, 도구 정의, 기록)을 보내고 1토큰만 받는다. 첫 질문이 30초 걸리지 않게.
+     * 도중에 앱을 떠나도 끊지 않는다: 맥이 끝까지 읽어 두어야 돌아왔을 때 빠르다. */
+    suspend fun warm(messages: JSONArray) { withContext(NonCancellable) { chat(messages, max = 1) } }
 
     /** 서버의 문맥 크기 (토큰). 맥마다 메모리에 맞춰 다르다 (serve.sh). */
     suspend fun context(): Int = JSONObject(call("/props").second).getJSONObject("default_generation_settings").getInt("n_ctx")
@@ -127,7 +150,7 @@ class Llm(private val base: () -> String, private val key: () -> String, private
         messages: JSONArray, format: JSONObject? = null, temperature: Double = 0.7, banned: Boolean = false, grow: ((String) -> Unit)? = null, max: Int = 2048,
     ): JSONObject = withContext(Dispatchers.IO) {
         val c = URL("${base()}/v1/chat/completions").openConnection() as HttpURLConnection
-        try {
+        c.cuttable {
             c.requestMethod = "POST"
             c.doOutput = true
             c.connectTimeout = 10_000
@@ -147,11 +170,9 @@ class Llm(private val base: () -> String, private val key: () -> String, private
             val json = if (banned && ban.isNotEmpty()) body.toString().dropLast(1) + ",\"logit_bias\":$ban}" else body.toString()
             c.outputStream.use { it.write(json.toByteArray()) }
             if (c.responseCode != 200) throw IOException("model ${c.responseCode}")
-            if (grow != null) return@withContext c.inputStream.bufferedReader().use { stream(it, grow) }
-            JSONObject(c.inputStream.bufferedReader().readText())
+            if (grow != null) c.inputStream.bufferedReader().use { stream(it, grow) }
+            else JSONObject(c.inputStream.bufferedReader().readText())
                 .getJSONArray("choices").getJSONObject(0).getJSONObject("message")
-        } finally {
-            c.disconnect()
         }
     }
 }
@@ -246,7 +267,7 @@ class Agent(
                 }.replace("**", "").trim()
                 if (answer != null && answer.optString("mode") != "일정") photo(answer)
                 history.put(message("assistant", content))
-                if (content.isNotEmpty()) say(content)
+                say(content.ifEmpty { NO_WORDS })
                 return
             }
             repeat(MAX_TURNS) { turn ->
@@ -260,13 +281,26 @@ class Agent(
                 val calls = reply.optJSONArray("tool_calls")
                 history.put(message("assistant", content).apply { if (calls != null) put("tool_calls", calls) })
                 if (content.isNotEmpty()) say(content)
-                if (calls == null || calls.length() == 0) return
+                if (calls == null || calls.length() == 0) {
+                    // 빈 답이면 아무 말 없이 끝나 멈춘 것처럼 보였다. 도구를 이미 돌렸으면 다시 시키지 않는다 (두 번 한다).
+                    if (content.isEmpty()) say(if (turn == 0) "$NO_WORDS 다시 말씀해 주세요." else NO_WORDS)
+                    return
+                }
+                val asked = history.get(history.length() - 1)
                 for (i in 0 until calls.length()) {
                     val call = calls.getJSONObject(i)
                     val fn = call.getJSONObject("function")
                     // 검색은 무엇을 찾는지 보여 준다: "search:가장 높은 산"
                     doing(fn.getString("name") + (runCatching { JSONObject(fn.optString("arguments")).optString("query") }.getOrNull()?.takeIf { it.isNotBlank() }?.let { ":$it" } ?: ""))
-                    val result = gate.execute(fn.getString("name"), fn.optString("arguments", "{}"))
+                    val result = try {
+                        currentCoroutineContext().ensureActive() // 멈춘 뒤에 남은 도구를 돌리지 않는다
+                        gate.execute(fn.getString("name"), fn.optString("arguments", "{}"))
+                    } catch (e: CancellationException) {
+                        // 답이 없는 도구 호출을 기록에 남기지 않는다. 그사이 다른 대화로 갈아 끼웠으면 건드리지 않는다.
+                        if ((0 until history.length()).any { history.get(it) === asked }) for (j in i until calls.length())
+                            history.put(message("tool", "사용자가 멈췄습니다.").put("tool_call_id", calls.getJSONObject(j).optString("id")))
+                        throw e
+                    }
                     history.put(message("tool", result).put("tool_call_id", call.optString("id")))
                 }
             }
@@ -282,9 +316,10 @@ class Agent(
     /**
      * 기록의 앞부분을 모델이 쓴 몇 줄의 요약으로 바꾸고 맥이 새 기록을 미리 읽게 한다 ([warm]). 차례가 끝난 뒤 뒤에서 부른다.
      * 뒤쪽을 한도의 절반까지 남기고 요약은 남긴 첫 사용자 말 앞에 붙인다 (기록과 함께 휴대폰에 저장된다). 요약은 지금 기록 그대로 끝에 부탁을 붙여 물어
-     * 맥이 다시 읽지 않는다. 자르기만 하면 "정리해 줘"에 앞 얘기를 몰랐다. 앞을 바꾸면 맥이 기록을 처음부터 다시 읽는데 그것도 다음 말 전에 끝난다.
+     * 맥이 다시 읽지 않는다. 바꾸고 나면 [save]로 저장하게 한다 (저장하지 않으면 다시 열 때 옛 기록이 돌아온다). 요약을 기다리는 동안 다른 대화를 열어
+     * 기록이 바뀌었으면 그만둔다 (다른 대화의 앞부분을 지웠다). 자르기만 하면 "정리해 줘"에 앞 얘기를 몰랐다. 앞을 바꾸면 맥이 기록을 처음부터 다시 읽는데 그것도 다음 말 전에 끝난다.
      */
-    suspend fun compact() {
+    suspend fun compact(save: () -> Unit = {}) {
         val cut = (1 until history.length()).firstOrNull { i ->
             history.getJSONObject(i).optString("role") == "user" && JSONArray((i until history.length()).map { history.get(it) }).toString().length <= maxChars / 2
         } ?: return
@@ -293,8 +328,10 @@ class Agent(
         val ask = "(기록 정리: 이 말에는 답하지 말고, 처음부터 \"$quote\" 앞까지의 대화를 나중에 이어 갈 수 있게 요약하세요. 사용자가 물은 것과 찾은 이름·숫자·시각·한 일만 3~5줄로, 한 줄에 하나씩.)"
         val reply = korean(prompt(sent).put(message("user", ask))) {}
         val summary = if (reply.has("tool_calls")) "" else reply.optString("content").trim()
+        if (history.opt(cut) !== first) return
         repeat(cut) { history.remove(0) }
         if (summary.isNotEmpty()) first.put("content", "[앞 대화 요약]\n$summary\n\n${first.optString("content")}")
+        save()
         warm()
     }
 
@@ -316,6 +353,7 @@ class Agent(
     companion object {
         const val MAX_TURNS = 8
         const val MAX_CHARS = 24_000
+        private const val NO_WORDS = "답을 글로 쓰지 못했어요."
     }
 }
 
@@ -333,7 +371,9 @@ internal suspend fun stream(lines: java.io.BufferedReader, grow: (String) -> Uni
         if (!line.startsWith("data: ")) continue
         val data = line.removePrefix("data: ").trim()
         if (data == "[DONE]") break
-        val delta = JSONObject(data).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
+        val chunk = JSONObject(data)
+        if (chunk.has("error")) throw IOException("model stream") // 답하다 난 오류. 빈 답으로 넘기지 않는다
+        val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
         val piece = delta.str("content")
         if (piece.isNotEmpty()) { text.append(piece); grow(text.toString()) }
         val parts = delta.optJSONArray("tool_calls") ?: continue

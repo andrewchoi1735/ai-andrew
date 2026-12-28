@@ -1,5 +1,6 @@
 package me.andrew.assistant
 
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 /** 모델이 부를 수 있는 일 하나. [tier]는 GOAL.md P2의 등급이다. */
@@ -36,6 +37,8 @@ class Gate(
             tool.run(input)
         } catch (_: Denied) {
             "사용자가 휴대폰에서 접근을 허용하지 않았습니다."
+        } catch (e: CancellationException) {
+            throw e // 멈추기. 삼키면 모델이 남은 도구를 마저 부른다
         } catch (e: Exception) {
             // 오류 내용에는 개인 데이터가 섞일 수 있어 모델에 넘기지 않는다 (P3).
             "휴대폰에서 실행하지 못했습니다."

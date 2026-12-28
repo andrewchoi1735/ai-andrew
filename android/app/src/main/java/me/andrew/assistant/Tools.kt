@@ -222,8 +222,8 @@ fun phoneNumber(s: String): String? {
 
 private val otpWords = Regex("인증|확인\\s*번호|승인\\s*번호|비밀번호|OTP|code|코드|verification", RegexOption.IGNORE_CASE)
 
-/** 인증번호로 보이는 문자는 숫자를 가린다. 모델에 넘기기 전에 (P5). */
-fun masked(body: String): String = if (otpWords.containsMatchIn(body)) body.replace(Regex("\\d{4,8}"), "●●●●") else body
+/** 인증번호로 보이는 문자는 숫자를 가린다 ("123-456"처럼 끊어 쓴 것도). 모델에 넘기기 전에 (P5). */
+fun masked(body: String): String = if (otpWords.containsMatchIn(body)) body.replace(Regex("\\d{3,4}[ \\-–]\\d{3,4}|\\d{4,8}"), "●●●●") else body
 
 /** 승인 카드에 보일 것. 실행할 입력 그대로 앱이 만든다. 모델의 말로 만들지 않는다 (P1). */
 data class Approval(val action: String, val who: String, val number: String, val text: String?, val known: Boolean) {
@@ -1131,9 +1131,12 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
  */
 fun offline(text: String, now: java.time.LocalTime): Pair<String, JSONObject>? {
     val t = text.replace(" ", "")
+    // 끄기·고치기와 있는지 묻기는 모른다. "7시 알람 꺼 줘"에 알람을 새로 맞췄다 (2026-12-28).
+    if (Regex("취소|꺼(?!내)|끄|끝내|멈|중지|지워|지우|삭제|없애|해제|빼|바꿔|바꾸|옮겨|미뤄|변경|수정|고쳐").containsMatchIn(t)) return null
+    if (Regex("타이머|알람").containsMatchIn(t) && Regex("있어|있나|있니|남았|언제|몇").containsMatchIn(t)) return null
     if ("타이머" in t) {
         val parts = Regex("(\\d+)(시간|분|초)").findAll(t).toList()
-        val seconds = parts.sumOf { it.groupValues[1].toInt() * when (it.groupValues[2]) { "시간" -> 3600; "분" -> 60; else -> 1 } }
+        val seconds = parts.sumOf { (it.groupValues[1].take(9).toLong()) * when (it.groupValues[2]) { "시간" -> 3600L; "분" -> 60L; else -> 1L } }
         return if (parts.isNotEmpty() && seconds in 1..86_400) "timer_set" to JSONObject().put("seconds", seconds).put("label", "") else null
     }
     if ("알람" in t && Regex("(분|시간)(뒤|후|있다)|있다가|매일|평일|주말|요일").containsMatchIn(t).not()) {
@@ -1153,7 +1156,7 @@ fun offline(text: String, now: java.time.LocalTime): Pair<String, JSONObject>? {
         }
         return "alarm_set" to JSONObject().put("time", "%02d:%02d".format(h, min)).put("label", "").put("repeat", org.json.JSONArray())
     }
-    if ("일정" in t && Regex("오늘|남은").containsMatchIn(t)) return "calendar_left" to JSONObject()
+    if ("일정" in t && !Regex("넣|추가|잡아|등록|만들|예약해").containsMatchIn(t) && Regex("오늘|남은").containsMatchIn(t)) return "calendar_left" to JSONObject()
     return null
 }
 

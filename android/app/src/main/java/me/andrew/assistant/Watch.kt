@@ -29,6 +29,9 @@ import java.time.ZoneId
  * 워치에서 한 말은 휴대폰의 대화 목록에 "워치" 대화로 남는다 (파일 이름이 w로 시작한다).
  */
 class WatchListener : WearableListenerService() {
+    /** 지금 하는 워치 대화의 파일. */
+    private var file: File? = null
+
     override fun onMessageReceived(e: MessageEvent) {
         if (e.path != "/ask") return
         val text = e.data.decodeToString().trim().take(500)
@@ -44,9 +47,14 @@ class WatchListener : WearableListenerService() {
         // 기록이 차면 앞부분을 요약으로 바꾸고, 기억이 바뀌었으면 새 기억으로, 답을 보낸 뒤 맥의 캐시를 채워 둔다 (휴대폰 화면과 같다)
         runBlocking {
             val a = Assistant.watchAgent
-            if (a.crowded) Assistant.turns.withLock { runCatching { a.compact() } } else if (a.stale) runCatching { a.warm() }
+            if (a.crowded) Assistant.turns.withLock { runCatching { a.compact { saveHistory(a) } } } else if (a.stale) runCatching { a.warm() }
         }
         runBlocking { Widget.refresh(this@WatchListener) } // 일정이 바뀌었을 수 있다 (위젯과 워치의 쓱 보기 글)
+    }
+
+    /** 요약으로 바꾼 기록을 대화 파일에 넣는다. 다음 말이 파일에서 기록을 다시 읽어, 넣지 않으면 요약이 버려지고 말할 때마다 다시 요약했다. */
+    private fun saveHistory(a: Agent) {
+        file?.let { it.writeText(JSONObject(it.readText()).put("history", a.history).toString()) }
     }
 
     private suspend fun answer(text: String, doing: (String) -> Unit): JSONObject {
@@ -75,6 +83,8 @@ class WatchListener : WearableListenerService() {
 
                 if (!reachable(Assistant.server)) Assistant.servers.firstOrNull { reachable(it) }?.let { Assistant.server = it }
                 val online = Keys.model.isNotEmpty() && reachable(Assistant.server)
+                // 기록 길이를 그 맥의 문맥에 맞춘다 (휴대폰 화면의 비서와 따로 든다)
+                if (online) runCatching { agent.fit(Assistant.llm.context()) }
                 val local = offline(text, LocalTime.now())
                 said = when {
                     !online && local != null -> {
@@ -97,7 +107,7 @@ class WatchListener : WearableListenerService() {
                 cards.forEach { items.put(JSONObject().put("card", it).put("undone", false)) }
                 notices.forEach { items.put(JSONObject().put("notice", it).put("ok", true)) }
                 if (said.isNotEmpty()) items.put(JSONObject().put("said", said).put("mine", false).put("photo", ""))
-                (recent ?: File(dir, "w${System.currentTimeMillis()}.json"))
+                (recent ?: File(dir, "w${System.currentTimeMillis()}.json")).also { file = it }
                     .writeText(JSONObject().put("items", items).put("history", agent.history).toString())
             } finally {
                 Assistant.watch = null

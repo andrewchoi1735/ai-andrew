@@ -43,6 +43,7 @@ object Morning {
 
     fun set(context: Context, minutes: Int) {
         settings(context).edit().putInt("morning", minutes).apply()
+        rang(context, 0, minutes)
         schedule(context)
     }
 
@@ -142,10 +143,26 @@ private fun wake(context: Context, action: String, code: Int, at: Long?) {
 
 /** 하루에 한 번 [minutes](하루의 분)에. -1이면 지운다. */
 private fun daily(context: Context, action: String, code: Int, minutes: Int) {
-    val now = LocalDateTime.now()
-    val today = now.toLocalDate().atTime(maxOf(minutes, 0) / 60, maxOf(minutes, 0) % 60)
-    val at = if (today.isAfter(now)) today else today.plusDays(1)
+    val at = nextDaily(LocalDateTime.now(), maxOf(minutes, 0), settings(context).getString("rang$code", null))
     wake(context, action, code, if (minutes < 0) null else at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+}
+
+/** 지금까지의 마지막 [minutes](하루의 분) 시각. */
+private fun lastDaily(now: LocalDateTime, minutes: Int): LocalDateTime =
+    now.toLocalDate().atTime(minutes / 60, minutes % 60).let { if (it.isAfter(now)) it.minusDays(1) else it }
+
+/**
+ * 매일 [minutes]에 울리는 알림의 다음 시각. [rang]은 마지막으로 울린 날. 알람은 5분 창이라 시각이 지나고도 아직 안 울렸을 수 있다:
+ * 그사이 앱을 열거나 다른 알람이 와서 다시 예약하면 내일로 넘어가 오늘 것이 사라졌다 (2026-12-28). 한 시간 안이면 오늘 것을 지킨다.
+ */
+fun nextDaily(now: LocalDateTime, minutes: Int, rang: String?): LocalDateTime {
+    val last = lastDaily(now, minutes)
+    return if (rang != last.toLocalDate().toString() && now.isBefore(last.plusHours(1))) last else last.plusDays(1)
+}
+
+/** 울렸다고 적는다. 시각을 새로 정할 때도 적는다 (이미 지난 시각이면 바로 울리지 않고 내일부터). */
+private fun rang(context: Context, code: Int, minutes: Int) {
+    if (minutes >= 0) settings(context).edit().putString("rang$code", lastDaily(LocalDateTime.now(), minutes).toLocalDate().toString()).apply()
 }
 
 /**
@@ -160,6 +177,7 @@ object Evening {
 
     fun set(context: Context, minutes: Int) {
         settings(context).edit().putInt("evening", minutes).apply()
+        rang(context, 2, minutes)
         schedule(context)
     }
 
@@ -201,8 +219,8 @@ private fun BroadcastReceiver.background(block: suspend () -> Unit) {
 /** 아침 알림 시각, 워치 글 시각, 알려 주기 시각, 휴대폰을 다시 켰을 때, 앱을 새로 깔았을 때 불린다. 알림을 보내고 다음 것을 다시 예약한다. */
 class MorningReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = background {
-        if (intent.action == Morning.RING) Morning.notify(context)
-        if (intent.action == Evening.RING) Evening.notify(context)
+        if (intent.action == Morning.RING) { rang(context, 0, Morning.minutes(context)); Morning.notify(context) }
+        if (intent.action == Evening.RING) { rang(context, 2, Evening.minutes(context)); Evening.notify(context) }
         if (intent.action == Watches.CHECK) Watches.check(context, intent.getLongExtra("id", -1))
         else Watches.schedule(context)
         Morning.schedule(context)

@@ -580,6 +580,7 @@ class MainActivity : ComponentActivity() {
             // 맥에 닿지 않아도 휴대폰에서 바로 할 수 있는 말 (타이머, 알람, 오늘 일정). 실행은 같은 게이트로.
             val local = if (picture == null) offline(text, java.time.LocalTime.now()) else null
             val mark = items.size
+            val chat = file
             suspend fun here(l: Pair<String, JSONObject>) {
                 agent.gate.execute(l.first, l.second.toString())
                 add { Item.Notice(it, "맥에 닿지 않아 휴대폰에서 바로 했어요.", ok = true) }
@@ -619,7 +620,7 @@ class MainActivity : ComponentActivity() {
                         image = picture?.let { android.util.Base64.encodeToString(withContext(Dispatchers.IO) { it.readBytes() }, android.util.Base64.NO_WRAP) },
                     ) }
                     // 기록이 차면 앞부분을 요약으로 바꾸고, 기억이 바뀌었으면 새 기억으로, 다음 질문 전에 맥의 캐시를 채워 둔다 (답을 읽는 동안)
-                    if (agent.crowded) scope.launch { Assistant.turns.withLock { runCatching { agent.compact() } } }
+                    if (agent.crowded) scope.launch { Assistant.turns.withLock { runCatching { agent.compact(::save) } } }
                     else if (agent.stale) scope.launch { runCatching { agent.warm() } }
                 } catch (e: CancellationException) {
                     throw e // 멈추기: 화면은 stop()이 이미 정리했다
@@ -635,23 +636,24 @@ class MainActivity : ComponentActivity() {
                     done = true
                     status?.let { doneText(doingText(it)) }?.let { steps = steps + it }
                     Evening.log(applicationContext, steps) // 저녁의 하루 정리
+                    val same = file == chat // 멈추고 바로 다른 대화를 열었으면 그 대화에 적지 않는다
                     // 이번 차례에 쓴 기억을 꼬리표로 (모델이 말하지 않아도 앱이 글 겹침으로 알아본다)
-                    if (mark <= items.size) {
+                    if (same && mark <= items.size) {
                         val shown = items.drop(mark).joinToString(" ") { if (it is Item.Said && !it.mine) it.text else if (it is Item.Card) it.surface.toString() else "" }
                         usedFacts(memory.facts, text, shown).forEach { fact -> add { Item.Notice(it, "기억을 썼어요: $fact", ok = true) } }
                     }
-                    if (steps.size >= 2 && mark <= items.size) items.add(mark, Item.Steps(nextId++, steps))
-                    if (live >= 0) write((items.first { it.id == live } as Item.Said).text, growing = false) // 멈췄거나 끊긴 말은 받은 데까지
+                    if (same && steps.size >= 2 && mark <= items.size) items.add(mark, Item.Steps(nextId++, steps))
+                    if (same && live >= 0) write((items.first { it.id == live } as Item.Said).text, growing = false) // 멈췄거나 끊긴 말은 받은 데까지
                     if (job == coroutineContext[Job]) {
                         status = null
                         job = null
                     }
-                    save()
+                    if (same) save()
                     launch(Dispatchers.IO) { Widget.refresh(applicationContext) } // 일정이 바뀌었을 수 있다
                 }
             }
         }
-        /** 기다리기를 멈춘다. 맥은 하던 답을 끝까지 만들지만 화면과 기록에는 넣지 않는다. */
+        /** 기다리기를 멈춘다. 맥과의 연결도 바로 끊어 다음 말이 기다리지 않는다 ([cuttable]). */
         fun stop() {
             job?.cancel()
             job = null
