@@ -283,8 +283,9 @@ class Agent(
                 // 마크다운 굵게(**)는 화면에 별표로 보여서 지운다.
                 val content = reply.optString("content").replace("**", "").trim()
                 val calls = reply.optJSONArray("tool_calls")
-                history.put(message("assistant", content).apply { if (calls != null) put("tool_calls", calls) })
-                if (content.isNotEmpty()) say(content)
+                // 기록에는 모델이 쓴 그대로 둔다: **를 지워 넣으면 맥의 캐시와 어긋나 다음 질문에서 긴 답을 다시 읽는다 (2천 토큰에 20초).
+                history.put(message("assistant", reply.optString("content")).apply { if (calls != null) put("tool_calls", calls) })
+                if (content.isNotEmpty()) say(if (reply.optBoolean("cut")) "$content\n\n$LOOPED" else content)
                 if (calls == null || calls.length() == 0) {
                     // 빈 답이면 아무 말 없이 끝나 멈춘 것처럼 보였다. 도구를 이미 돌렸으면 다시 시키지 않는다 (두 번 한다).
                     if (content.isEmpty()) say(if (turn == 0) "$NO_WORDS 다시 말씀해 주세요." else NO_WORDS)
@@ -358,7 +359,23 @@ class Agent(
         const val MAX_TURNS = 8
         const val MAX_CHARS = 24_000
         private const val NO_WORDS = "답을 글로 쓰지 못했어요."
+        private const val LOOPED = "같은 말이 되풀이돼서 여기서 멈췄어요."
     }
+}
+
+/**
+ * 글의 끝이 같은 조각(200자까지)의 되풀이면 자를 자리, 아니면 null. 다섯 번 넘게, 48자 넘게 이어질 때만 본다 ("하하하", 줄긋기는 둔다).
+ * 긴 답에서 모델이 "외교 외교력, "을 한도(2,048토큰)까지 480번 되풀이해 110초를 썼다 (2026-12-28). 되풀이 앞의 마지막 문장까지만 남긴다.
+ * 모델의 반복 억제(DRY)는 베껴 쓰는 주소와 시각을 틀리게 해서("서초구" → "서천구") 쓰지 않는다.
+ */
+internal fun looped(s: CharSequence): Int? {
+    val n = (1..200).firstOrNull { n ->
+        val span = maxOf(48, n * 5)
+        s.length >= span && (s.length - span until s.length - n).all { s[it] == s[it + n] }
+    } ?: return null
+    var from = s.length - n
+    while (from > 0 && s[from - 1] == s[from - 1 + n]) from--
+    return Regex("[가-힣][.!?]|\n").findAll(s.subSequence(0, from)).lastOrNull()?.let { it.range.last + 1 } ?: (from + n)
 }
 
 /**
@@ -379,7 +396,12 @@ internal suspend fun stream(lines: java.io.BufferedReader, grow: (String) -> Uni
         if (chunk.has("error")) throw IOException("model stream") // 답하다 난 오류. 빈 답으로 넘기지 않는다
         val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
         val piece = delta.str("content")
-        if (piece.isNotEmpty()) { text.append(piece); grow(text.toString()) }
+        if (piece.isNotEmpty()) {
+            text.append(piece)
+            // 되풀이에 빠지면 그만 읽는다. 연결은 [cuttable]이 끊어 맥도 멈춘다.
+            looped(text)?.let { return JSONObject().put("role", "assistant").put("content", text.substring(0, it)).put("cut", true) }
+            grow(text.toString())
+        }
         val parts = delta.optJSONArray("tool_calls") ?: continue
         for (i in 0 until parts.length()) {
             val p = parts.getJSONObject(i)

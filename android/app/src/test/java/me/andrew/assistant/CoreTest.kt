@@ -446,6 +446,39 @@ class AgentTest {
         assertEquals("2026-12-01", JSONObject(fn.getJSONObject("function").getString("arguments")).getString("start"))
     }
 
+    /** 긴 답에서 "외교 외교력, "을 480번 되풀이했다 (2026-12-28 휴대폰). 앞의 문장까지만 남기고 끊는다. */
+    @Test fun loopingAnswerIsCutAtTheLastSentence() = runBlocking {
+        val good = "삼국시대는 문화가 발전했어요."
+        val pieces = listOf("$good\n   - 특히 백제는 외교와 해군력") + List(400) { ", 외교 외교력" }
+        var read = 0
+        val sse = pieces.joinToString("\n\n") { "data: " + JSONObject().put("choices", JSONArray().put(JSONObject().put("delta", JSONObject().put("content", it)))) }
+        val m = stream(sse.reader().buffered()) { read++ }
+        assertTrue("$read", read < 15)
+        assertTrue(m.getBoolean("cut"))
+        assertEquals(good, m.getString("content").trim())
+        // 문장이 없으면 되풀이 하나는 남긴다. 긴 문장이 통째로 되풀이돼도 잡는다.
+        assertEquals("외교 외교력, ", "외교 외교력, ".repeat(10).let { it.substring(0, looped(it)!!) })
+        val long = "고구려와 백제가 서로 싸우며 성장했고 그 뒤로 새로운 세력이 탄생했어요. "
+        assertTrue(looped(long.repeat(6)) != null)
+        // 멀쩡한 글은 둔다: 웃음, 줄긋기, 비슷한 줄이 이어지는 일정
+        for (s in listOf("하하하하하하하하하하", "-".repeat(30), "사랑해 ".repeat(10), (1..9).joinToString("\n") { "12월 ${it}일 10:00 스탠드업, 회의실 A" }, "없음\n".repeat(7))) assertNull(s, looped(s))
+    }
+
+    /** 화면에는 **를 지워 보이되 기록에는 모델이 쓴 그대로 둔다 (맥의 캐시). */
+    @Test fun historyKeepsWhatTheModelWrote() = runBlocking {
+        val raw = "1. **고대**: 고조선이에요.\n"
+        val said = mutableListOf<String>()
+        fun agent(reply: JSONObject) = Agent({ _, _ -> reply }, Gate(emptyList()) { _, _ -> false })
+        val a = agent(JSONObject().put("content", raw)).also { it.send("역사", said::add, LocalDateTime.of(2026, 12, 28, 10, 0)) }
+        assertEquals(raw, a.history.getJSONObject(1).getString("content"))
+        assertEquals("1. 고대: 고조선이에요.", said.single())
+        said.clear()
+        val b = agent(JSONObject().put("content", raw).put("cut", true)).also { it.send("역사", said::add, LocalDateTime.of(2026, 12, 28, 10, 0)) }
+        assertTrue(said.single(), said.single().endsWith("같은 말이 되풀이돼서 여기서 멈췄어요."))
+        assertEquals(raw, b.history.getJSONObject(1).getString("content"))
+        assertFalse(b.history.getJSONObject(1).has("cut"))
+    }
+
     @Test fun warmSendsSystemAndHistoryAndFitsSmallerContext() = runBlocking {
         val old = JSONArray().put(JSONObject().put("role", "user").put("content", "안녕")).put(JSONObject().put("role", "assistant").put("content", "안녕하세요."))
         var warmed: JSONArray? = null
