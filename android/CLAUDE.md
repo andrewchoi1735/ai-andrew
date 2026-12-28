@@ -2,7 +2,7 @@
 
 ## Stack
 
-- Kotlin 2.3, Jetpack Compose (BOM 2026.11.01), Material 3. AGP 9.5(내장 Kotlin), Gradle 9.9.
+- Kotlin 2.3, Jetpack Compose (BOM 2026.12.00), Material 3. AGP 9.5(내장 Kotlin), Gradle 9.9.
 - compileSdk 37.1, targetSdk 37, minSdk 34 (Health Connect 플랫폼 API). 휴대폰은 Android 17.
 - 의존성은 `activity-compose`와 Compose, 워치와 주고받는 `play-services-wearable`(2026-12-21, W3)뿐이다. HTTP는 `HttpURLConnection`, JSON은 안드로이드의 `org.json`. 새 의존성을 넣지 않는다.
 - 예외는 워치 앱(`wear/`) 하나다 (2026-12-20): Wear Compose Material 3, Tiles·ProtoLayout Material 3, 시계 화면 조각(complications data source), `concurrent-futures`, `play-services-wearable`. 설계는 [docs/watch.md](../docs/watch.md).

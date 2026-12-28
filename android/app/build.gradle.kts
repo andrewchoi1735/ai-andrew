@@ -56,12 +56,12 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
     // 워치와 주고받기 (Data Layer, docs/watch.md W3). 휴대폰 앱의 의존성 예외는 이것 하나다.
-    implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
     testImplementation("junit:junit:4.13.2")
     // 안드로이드의 org.json은 단위 테스트에서 비어 있어 실제 구현을 넣는다.
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
 }
