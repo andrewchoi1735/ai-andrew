@@ -24,7 +24,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 
 앱과 맥의 계약은 아래가 전부다. 이 절이 단일 출처다.
 
-**주소와 인증.** `http://<맥의 Tailscale 주소나 이름>:8080`. 서버가 될 맥은 여러 대일 수 있다: 앱을 빌드하는 맥의 `~/.config/bonsai/servers`에 한 줄에 하나씩 순서대로 적고(없으면 빈 목록이라 앱은 OFFLINE), 앱은 그중 닿는 첫 맥을 쓴다. 저장소에는 주소를 두지 않는다. Tailscale 이름(`<이름>.<tailnet>.ts.net`)이나 IP로 적는다. 평문 HTTP는 그 목록의 호스트에만 허용한다: 빌드가 목록으로 `network.xml`을 만든다. 모든 요청에 `Authorization: Bearer <열쇠>`. 열쇠는 `~/.config/bonsai/api-key` 하나를 모든 서버 맥이 같이 쓴다. 열쇠는 APK에 넣지 않고 `sh android/keys.sh`로 휴대폰에 넣는다 (앱이 Keystore로 암호화한다, [SECURITY.md](SECURITY.md)). 서버는 127.0.0.1과 Tailscale 주소에만 열린다. 새 맥에 서버를 세우는 순서는 [docs/second-mac.md](docs/second-mac.md).
+**주소와 인증.** `http://<맥의 Tailscale 주소나 이름>:8080`. 서버가 될 맥은 여러 대일 수 있다: 앱을 빌드하는 맥의 `~/.config/bonsai/servers`에 한 줄에 하나씩 순서대로 적고(없으면 빈 목록이라 앱은 OFFLINE), 앱은 그중 닿는 첫 맥을 쓴다. 저장소에는 주소를 두지 않는다. Tailscale 이름(`<이름>.<tailnet>.ts.net`)이나 IP로 적는다. 평문 HTTP는 그 목록의 호스트에만 허용한다: 빌드가 목록으로 `network.xml`을 만든다. 앱은 Tailscale의 VPN에 묶은 연결로만 맥에 말을 건다 (`overTailscale`): 꺼져 있으면 아무것도 보내지 않고 OFFLINE이다. 모든 요청에 `Authorization: Bearer <열쇠>`. 열쇠는 `~/.config/bonsai/api-key` 하나를 모든 서버 맥이 같이 쓴다. 열쇠는 APK에 넣지 않고 `sh android/keys.sh`로 휴대폰에 넣는다 (앱이 Keystore로 암호화한다, [SECURITY.md](SECURITY.md)). 서버는 127.0.0.1과 Tailscale 주소에만 열린다. 새 맥에 서버를 세우는 순서는 [docs/second-mac.md](docs/second-mac.md).
 
 **살아 있는지.** 앱은 화면에 있는 동안 1분마다(닿지 않으면 15초마다) `GET /health`로 맥에 닿는지 본다 (열쇠 없이 열리는 llama-server 기본 경로). 닿지 않으면 윗줄에 OFFLINE과 안내 띠를 보인다. 그동안에도 타이머, 알람, 오늘 남은 일정은 앱이 모델 없이 알아듣고 바로 한다 (`offline()`). 맥에 새로 닿으면 `GET /props`로 그 맥의 문맥 크기를 읽어 대화 기록 길이를 맞추고(메모리가 작은 맥은 문맥이 짧다. 기록이 차면 차례가 끝난 뒤 앞부분을 모델의 요약으로 바꾼다: 요약 부탁은 지금 기록 끝에 붙여 보내 캐시를 깨지 않는다), 시스템 프롬프트와 기록을 `max_tokens` 1로 한 번 보내 프롬프트 캐시를 미리 채운다. 처음 보는 시스템 프롬프트에서 첫 질문이 12초 → 5초가 됐다. 그 전에, 그리고 1분마다 확인할 때 서버가 막 켜졌으면(`GET /slots`의 `id_task`가 없으면. 서버가 3초 만에 다시 뜨면 앱은 끊긴 것을 못 본다) 도구 정의와 시스템 프롬프트(기억 앞)까지 읽은 캐시를 `POST /slots/0?action=restore`로 불러오고, 파일이 없으면 `/completion`(`n_predict` 0)으로 그 앞부분만 읽혀 `action=save`로 남긴다. 파일 이름은 프롬프트로 정한다(`p<해시>.bin`). 서버는 `--slot-save-path ~/.cache/bonsai/slots`로 켜고 최근 둘만 남긴다. 다시 켠 서버의 첫 질문이 40초 → 1.4초.
 
@@ -62,7 +62,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 
 카드는 필요해질 때 하나씩 늘린다 (GOAL.md의 다섯 개가 목표). 승인 카드는 카탈로그에 넣지 않는다 (P1).
 
-**승인 카드 (2등급).** 앱이 직접 그린다. 묻는 한 문장("엄마에게 문자를 보낼까요?", `Approval.question`), 받는 사람(연락처 이름, 번호. 연락처에 없으면 붉은 경고), 보낼 내용을 게이트가 실행할 입력 그대로 보여 준다(`approval()`). 끝의 90%까지 밀어야 승인되고, 누르기나 말로는 승인되지 않는다. 워치에서 시킨 2등급은 휴대폰에 승인 알림을 띄우고 같은 카드를 기다린다 (2분, 워치에서는 승인하지 않는다, docs/watch.md W4). 저장할 때는 결과 한 줄만 남긴다.
+**승인 카드 (2등급).** 앱이 직접 그린다. 2등급이 아니어도 `Tool.asks`가 참인 입력은 같은 카드를 띄운다: 맥에서 링크 열기(사이트 이름과 주소 전체), 남이 쓴 글을 읽은 차례의 기억하기. 묻는 한 문장("엄마에게 문자를 보낼까요?", `Approval.question`), 받는 사람(연락처 이름, 번호. 연락처에 없으면 붉은 경고), 보낼 내용을 게이트가 실행할 입력 그대로 보여 준다(`approval()`). 끝의 90%까지 밀어야 승인되고, 누르기나 말로는 승인되지 않는다. 워치에서 시킨 2등급은 휴대폰에 승인 알림을 띄우고 같은 카드를 기다린다 (2분, 워치에서는 승인하지 않는다, docs/watch.md W4). 저장할 때는 결과 한 줄만 남긴다.
 
 **도구.** 등급은 GOAL.md P2를 따른다.
 
@@ -73,7 +73,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 | `calendar_update` | 1 | `id` (이 대화에서 `calendar_read`·`calendar_add`가 보여 준 일정만), `title`, `start`, `end`, `place` (바꿀 것만, 나머지는 빈 문자열. 시작만 바꾸면 길이를 유지) | 바꾼 일정을 `ScheduleCard`(note에 바꾸기 전)로 보여 주고 되돌리기. 반복 일정은 고치지 않는다 |
 | `calendar_delete` | 1 | `id` (같은 조건) | 지운 일정을 `ScheduleCard`로 보여 주고 되돌리기(같은 내용으로 다시 넣는다. 알림·참석자는 돌아오지 않는다). 반복 일정은 지우지 않는다 |
 | `calendar_left` | 0 | 없음 | 오늘 남은 일정 카드(앱이 만듦)와 `summary` (개수, 다음 일정까지 남은 시간은 앱이 계산) |
-| `remember` | 1 | `fact` (1~100자) | 휴대폰에 저장하고 되돌리기 알림. 기억은 50개까지, 시스템 프롬프트 뒤에 붙는다 |
+| `remember` | 1 | `fact` (1~100자) | 휴대폰에 저장하고 되돌리기 알림. 남이 쓴 글(`Tool.outside`: 문자, 검색 결과, 일정)을 읽은 차례에는 승인 카드를 민 뒤에만. 기억은 50개까지, 시스템 프롬프트 뒤에 붙는다 |
 | `forget` | 1 | `fact` (기억 목록의 문장 그대로) | 지우고 되돌리기 알림 |
 | `contacts_find` | 0 | `name` (1~30자) | `ListCard`(연락처)를 보여 주고 `contacts[]` (`name`, `numbers[]`). 10명까지 |
 | `calls_recent` | 0 | `limit` (선택, 1~20) | `ListCard`를 보여 주고 `calls[]` (`name`, `number`, `kind`: 받음·건 전화·부재중·거절, `at`, `seconds`) |
@@ -89,7 +89,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 | `search` | 0 | `query` (1~50자, 개인 정보를 넣지 않는다), `kind` (선택: 웹·뉴스·장소·블로그. 백과는 전문 용어 사전뿐이라 뺐다) | 네이버 검색(NAVER API HUB `naverapihub.apigw.ntruss.com/search/v1/{webkr,news,local,blog}`, 헤더 `X-NCP-APIGW-API-KEY-ID`·`X-NCP-APIGW-API-KEY`) 결과를 `ListCard`(search, 제목에 검색어)로. 모델에는 5개까지와 "바깥 글" note (P5). 열쇠는 네이버 클라우드 콘솔의 API HUB Application에서 받아 맥의 `~/.config/bonsai/naver` (첫 줄 Client ID, 둘째 줄 Secret)에 두면 `keys.sh`가 모델 열쇠와 함께 휴대폰에 넣는다. 없으면 검색만 안 된다 |
 | `date_calc` | 0 | `days` (오늘부터 며칠 뒤, 전이면 음수) 또는 `date` (그날, 둘 중 하나만) | 앱이 센 날짜와 요일을 `DetailCard`(date)로. `days`면 기념일 셈(오늘을 1일째)도 한 줄. `date`면 D-숫자. 모델은 날짜를 직접 세면 틀린다 (100일 뒤를 2월 5일로) |
 | `watch` | 1 | `what` (날씨·걸음), `at` (확인할 현지 시각, 7일 안), `place` (날씨면 1~40자), `goal` (걸음 목표, 비우면 10000) | 그 시각에 휴대폰이 맥 없이 확인해 알림으로 알린다: 날씨는 그 장소의 지금 날씨·남은 시간 비 확률·최저, 걸음은 목표보다 적을 때만. 휴대폰의 `settings`에 두고 아침 알림처럼 5분 창으로 예약한다. 알림 한 줄(`notice`)과 되돌리기(예약 지우기). 알림 권한(걸음이면 백그라운드 건강 기록도)을 이때 묻는다 |
-| `mac` | 1 | `action` (`status`, `volume`, `lock`, `open`, `quit`), `value` (음량 0~100, 영어 앱 이름이나 http(s) 주소) | 지금 쓰는 맥의 `control.py`에 보내고 결과를 `DetailCard`(mac)로. 음량은 되돌리기(전 값으로). 맥이 거절하면 그 이유를, 닿지 않으면 "control.py를 켜 두라"를 모델에 |
+| `mac` | 1 (링크 열기는 승인 카드) | `action` (`status`, `volume`, `lock`, `open`, `quit`), `value` (음량 0~100, 영어 앱 이름이나 http(s) 주소) | 지금 쓰는 맥의 `control.py`에 보내고 결과를 `DetailCard`(mac)로. 음량은 되돌리기(전 값으로). 맥이 거절하면 그 이유를, 닿지 않으면 "control.py를 켜 두라"를 모델에 |
 | `translate` | 0 | `original`, `translated` (1~1000자), `from`, `to` (언어 코드) | `TranslateCard`. 번역은 모델이 하고 앱은 보여 주고 읽는다 |
 | `call` | 2 | `number` | 승인 카드를 민 뒤에만 건다 (`ACTION_CALL`) |
 

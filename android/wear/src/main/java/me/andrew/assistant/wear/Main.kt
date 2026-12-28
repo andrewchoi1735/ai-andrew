@@ -140,8 +140,8 @@ class Main : ComponentActivity() {
         }
         listen = i.getBooleanExtra("talk", false)
         glance = Glance.read(this)
-        // 디버그 빌드: 말하지 않고 글로 묻는다 (adb, 에뮬레이터에는 마이크가 없다)
-        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) i.getStringExtra("ask")?.let(::ask)
+        // 디버그 빌드: 말하지 않고 글로 묻는다 (에뮬레이터에는 마이크가 없다). adb만 열 수 있는 입구(.Ask, src/debug)로 온 것만
+        if (i.component?.className == "me.andrew.assistant.wear.Ask") i.getStringExtra("ask")?.let(::ask)
     }
 
     @Composable

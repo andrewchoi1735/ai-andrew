@@ -75,7 +75,7 @@ object Assistant {
             }
         }
         val ban = app.assets.open("cjk-tokens.json").bufferedReader().use { it.readText() }
-        llm = Llm({ server }, Keys::model, JSONArray(all.map { it.definition() }), ban)
+        llm = Llm({ server }, Keys::model, JSONArray(all.map { it.definition() }), ban) { overTailscale(app, it) }
         fun agent() = Agent({ m, g -> llm.chat(m, grow = g) }, gate, system = { SYSTEM + memory.prompt() },
             look = llm::look, korean = llm::korean, prefill = llm::warm)
         agent = agent()

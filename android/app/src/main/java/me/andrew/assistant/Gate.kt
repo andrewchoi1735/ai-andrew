@@ -13,6 +13,10 @@ class Tool(
     val validate: (JSONObject) -> String?,
     /** 실행하고 모델에게 돌려줄 결과 글. */
     val run: suspend (JSONObject) -> String,
+    /** 남이 쓴 글(문자, 검색 결과, 초대받은 일정)을 모델에 넘기는 도구. */
+    val outside: Boolean = false,
+    /** 2등급이 아니어도 승인 카드를 띄울 입력. 두 번째 인자는 이번 차례에 바깥 글을 읽었는지. */
+    val asks: (JSONObject, Boolean) -> Boolean = { _, _ -> false },
 )
 
 /** 사용자가 휴대폰 권한을 허용하지 않았다. */
@@ -25,6 +29,11 @@ class Gate(
     private val ask: suspend (Tool, JSONObject) -> Boolean,
 ) {
     private val tools = tools.associateBy { it.name }
+    /** 이번 차례에 바깥 글을 읽었는지. 속은 모델이 바로 할 수 있는 일을 줄인다 (P5). */
+    @Volatile private var outside = false
+
+    /** 새 차례 (사용자가 말할 때마다). */
+    fun turn() { outside = false }
 
     suspend fun execute(name: String, arguments: String): String {
         val tool = tools[name] ?: return "없는 도구입니다: $name"
@@ -32,7 +41,8 @@ class Gate(
             ?: return "입력이 JSON 객체가 아닙니다. 고쳐서 다시 부르세요."
         tool.validate(input)?.let { return "입력이 잘못됐습니다: $it. 고쳐서 다시 부르세요." }
         if (tool.tier >= 3) return "돈이 드는 일은 이 비서가 하지 않습니다."
-        if (tool.tier == 2 && !ask(tool, input)) return "사용자가 승인 카드에서 취소했습니다. 다시 시도하지 말고 \"알겠어요, 취소했어요\"처럼 해요체 한 문장으로 답하세요."
+        if ((tool.tier == 2 || tool.asks(input, outside)) && !ask(tool, input)) return "사용자가 승인 카드에서 취소했습니다. 다시 시도하지 말고 \"알겠어요, 취소했어요\"처럼 해요체 한 문장으로 답하세요."
+        if (tool.outside) outside = true
         return try {
             tool.run(input)
         } catch (_: Denied) {

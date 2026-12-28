@@ -69,11 +69,11 @@ class LiveTest {
         val called = mutableListOf<String>()
         var bad = 0 // 모델이 낸 입력이 validate에 걸린 횟수
         val inputs = mutableListOf<Pair<String, JSONObject>>() // 이 질문에서 모델이 낸 입력
-        val all = tools(phone, screen, memory) { now }.map { t -> Tool(t.name, t.tier, t.description, t.params, { i -> called += t.name; inputs += t.name to i; t.validate(i).also { if (it != null) bad++ } }, t.run) }
+        val all = tools(phone, screen, memory) { now }.map { t -> Tool(t.name, t.tier, t.description, t.params, { i -> called += t.name; inputs += t.name to i; t.validate(i).also { if (it != null) bad++ } }, t.run, t.outside, t.asks) }
         // DUMP=파일이면 시스템 프롬프트와 도구 정의를 JSON으로 적는다 (프롬프트 크기·속도 재기)
         System.getenv("DUMP")?.let { java.io.File(it).writeText(JSONObject().put("system", SYSTEM).put("tools", JSONArray(all.map { t -> t.definition() })).toString()) }
         val key = java.io.File(System.getProperty("user.home"), ".config/bonsai/api-key").readText().trim()
-        val llm = Llm({ "http://127.0.0.1:8080" }, { key }, JSONArray(all.map { it.definition() }), java.io.File("src/main/assets/cjk-tokens.json").readText())
+        val llm = Llm({ "http://127.0.0.1:8080" }, { key }, JSONArray(all.map { it.definition() }), java.io.File("src/main/assets/cjk-tokens.json").readText()) { java.net.URL(it).openConnection() as java.net.HttpURLConnection }
         val agent = Agent({ m, g -> llm.chat(m, grow = g) }, look = llm::look, korean = llm::korean, prefill = llm::warm, gate = Gate(all) { t, i -> false.also { println("  승인 카드: ${approval(t.name, i, phone)} → 거절") } }, system = { SYSTEM + memory.prompt() + System.getenv("SALT").orEmpty() }) // SALT: 처음 보는 시스템 프롬프트로 (캐시 없음) 재 볼 때
         // TOOLS=1이면 도구 고르기 채점: tools.tsv의 질문마다 새 대화로 묻고, 부른 도구(차례 무시)가 둘째 칸과 같은지 본다 (-는 도구 없이).
         val graded = if (System.getenv("TOOLS") == "1") java.io.File("src/test/tools.tsv").readLines().filter { it.isNotBlank() }.map { it.split("\t").let { (q, e) -> q to e } } else null

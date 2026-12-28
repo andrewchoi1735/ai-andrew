@@ -228,11 +228,33 @@ fun masked(body: String): String = if (otpWords.containsMatchIn(body)) body.repl
 /** 승인 카드에 보일 것. 실행할 입력 그대로 앱이 만든다. 모델의 말로 만들지 않는다 (P1). */
 data class Approval(val action: String, val who: String, val number: String, val text: String?, val known: Boolean) {
     /** 카드 제목이자 읽어 주는 말: "엄마에게 문자를 보낼까요?" */
-    val question get() = if (text != null) "${who}에게 문자를 보낼까요?" else "${who}에게 전화를 걸까요?"
+    val question get() = when (action) {
+        LINK -> "맥에서 $who 링크를 열까요?"
+        MEMORY -> "이렇게 기억할까요?"
+        else -> if (text != null) "${who}에게 문자를 보낼까요?" else "${who}에게 전화를 걸까요?"
+    }
+    /** 말풍선 위의 이름, 밀기 글, 밀기 아래 안내, 취소한 뒤의 글. */
+    val words get() = when (action) {
+        LINK -> listOf("열 주소", "밀어서 열기", "끝까지 밀어야 열려요. 모르는 주소면 취소해 주세요.", "열지 않았어요.")
+        MEMORY -> listOf("기억할 내용", "밀어서 기억하기", "문자·검색·일정처럼 남이 쓴 글을 읽은 뒤라 한 번 더 확인해요.", "기억하지 않았어요.")
+        else -> if (text != null) listOf("보낼 내용", "밀어서 보내기", "끝까지 밀어야 보내져요. 그 전에는 보내지 않아요.", "보내지 않았어요.")
+            else listOf("", "밀어서 전화 걸기", "끝까지 밀어야 걸려요. 그 전에는 걸지 않아요.", "걸지 않았어요.")
+    }
+
+    companion object {
+        const val LINK = "링크 열기"
+        const val MEMORY = "기억하기"
+    }
 }
 
-/** 2등급 도구의 입력을 승인 카드 내용으로. 게이트가 validate를 통과시킨 입력만 온다. */
+/** `mac`으로 여는 링크. 앱이면 null. 맥의 control.py가 링크로 보는 것보다 넓게 본다 (놓치면 승인 없이 열린다). */
+private fun link(input: JSONObject): String? =
+    input.optString("value").trim().takeIf { input.optString("action") == "open" && ("://" in it || it.startsWith("http", ignoreCase = true)) }
+
+/** 승인할 도구의 입력을 승인 카드 내용으로. 게이트가 validate를 통과시킨 입력만 온다. */
 suspend fun approval(tool: String, input: JSONObject, phone: Phone): Approval {
+    if (tool == "mac") return link(input).orEmpty().let { Approval(Approval.LINK, runCatching { java.net.URI(it).host }.getOrNull() ?: "이", "", it, true) }
+    if (tool == "remember") return Approval(Approval.MEMORY, "새 기억", "", input.optString("fact").trim(), true)
     val number = phoneNumber(input.optString("number")) ?: ""
     val name = runCatching { phone.nameOf(number) }.getOrNull()
     return when (tool) {
@@ -705,6 +727,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "sms_read",
         tier = 0,
+        outside = true,
         description = "최근 문자를 읽는다.",
         params = schema(
             "number" to text("이 번호의 문자만. 모두면 빈 문자열"),
@@ -759,6 +782,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "calendar_left",
         tier = 0,
+        outside = true,
         description = "오늘 남은 일정과 앱이 계산한 요약 ('남은 일정', '오늘 요약', '이따 뭐 있어'). summary를 한두 문장으로 말한다.",
         params = schema(),
         validate = { null },
@@ -773,6 +797,8 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "remember",
         tier = 1,
+        // 기억은 모든 대화에 들어간다. 바깥 글을 읽은 차례에는 그 글이 심은 것일 수 있어 묻는다
+        asks = { _, outside -> outside },
         description = "사용자가 자신, 주변 사람, 장소, 취향에 대해 앞으로도 쓸 사실을 직접 말하면 기억한다.",
         params = schema("fact" to text("한 문장. 예: 단골 치과는 서초 연세치과다")),
         validate = { input ->
@@ -810,6 +836,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "calendar_read",
         tier = 0,
+        outside = true,
         description = "기간 안의 일정을 읽는다.",
         params = schema("start" to text("현지 시각 2026-11-28T00:00"), "end" to text()),
         validate = { input ->
@@ -1035,6 +1062,8 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "mac",
         tier = 1,
+        // 링크는 되돌릴 수 없고 주소에 무엇이든 실어 보낼 수 있다: 2등급처럼 승인 카드를 민다
+        asks = { input, _ -> link(input) != null },
         description = "내 맥을 조종한다. status: 배터리·음량·앞에 뜬 앱. volume: 음량 0~100 (끄기는 0). lock: 화면 끄기(잠금). open: 앱이나 웹 주소 열기. quit: 앱 끄기.",
         params = schema(
             "action" to JSONObject().put("type", "string").put("enum", JSONArray(listOf("status", "volume", "lock", "open", "quit"))),
@@ -1087,6 +1116,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
     Tool(
         name = "search",
         tier = 0,
+        outside = true,
         description = "네이버 검색. 요즘 소식, 장소, 날마다 바뀌는 정보, 확실하지 않은 이름·연도, 노래·책·영화 추천. 상식은 검색하지 않는다.",
         params = schema(
             "query" to text("짧게. 개인 정보는 넣지 않는다"),

@@ -20,7 +20,7 @@ TOOLS=1 LIVE=1 ./gradlew :app:testDebugUnitTest --tests '*LiveTest*' -i --rerun 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 sh keys.sh                                  # 열쇠를 휴대폰에 넣는다 (처음 깔 때, 앱을 지웠다 다시 깔았을 때). 윈도우는 keys.ps1 (docs/windows.md)
 adb shell am start -n me.andrew.assistant/.MainActivity --ez demoHome true   # 디버그 빌드의 화면 확인용 예시: demoHome은 가짜 일정의 첫 화면, demo는 예시 대화(files/photos/demo.jpg가 있으면 메뉴판 사진), offline을 더하면 맥에 닿지 않는 화면. 실제 데이터를 읽지 않아 README 사진(docs/screens)을 찍을 때 쓴다. 휴대폰의 앱을 두고 따로 깔려면 applicationIdSuffix를 잠깐 붙인다
-adb shell "am start -n me.andrew.assistant/.MainActivity --es ask '서울 날씨 알려 줘'"   # 디버그 빌드: 떠 있는 앱에 말을 보낸다 (adb input은 한글을 못 쓴다). 개인 데이터가 나오지 않는 질문으로 확인한다
+adb shell "am start -n me.andrew.assistant/.Ask --es ask '서울 날씨 알려 줘'"   # 디버그 빌드: 떠 있는 앱에 말을 보낸다. `.Ask`(src/debug)는 adb만 열 수 있다: 다른 앱이 비서에게 말을 시키지 못하게 (adb input은 한글을 못 쓴다). 개인 데이터가 나오지 않는 질문으로 확인한다
 ```
 
 열쇠는 APK에 넣지 않는다. `sh keys.sh`가 맥의 `~/.config/bonsai/api-key`와 `naver`(첫 줄 Client ID, 둘째 줄 Secret)를 표준 입력으로 앱의 `files/keys.in`에 넣고, 앱은 화면에 올 때(`onResume`) `Keys.load`가 Keystore AES-GCM으로 암호화해 `files/keys.bin`에 두고 평문을 지운다. 앱을 지우면 다시 돌린다. 모델 열쇠가 없으면 보내기 전에 안내하고(휴대폰에서 바로 하는 말은 한다), 네이버 열쇠가 없으면 검색 도구만 "열쇠가 없다"고 답한다. 보안 전체는 루트의 SECURITY.md.
@@ -67,6 +67,8 @@ wear/src/main/java/me/andrew/assistant/wear/
 - 윗줄의 점과 글은 맥 연결 상태다(연결하는 중, 맥과 연결됨, 맥에 닿지 않아요). 닿지 않으면 졸고 있는 마스코트의 `Offline` 띠와 [다시 시도]. 모델을 기다리는 동안 보내기 버튼이 멈추기(■)가 되고, 멈추면(`job` 취소) 맥과의 연결을 바로 끊고(`cuttable`) 남은 도구를 돌리지 않는다. 도구가 받은 취소(`CancellationException`)를 삼키지 않는다: `catch (e: Exception)`을 쓰는 곳에서는 먼저 다시 던진다. 미리 채우기(`warm`)는 앱을 떠나도 끊지 않는다. 보내기에 실패하면 보낸 말과 사진을 입력창에 되돌린다. 비서의 말은 길게 누르면 복사된다.
 - 움직임(`Motion.kt`, `Pet.kt`): 마스코트는 천천히 숨 쉬고 4.5초마다 눈을 깜빡이며, 표정의 꾸밈(소리 물결, 생각 풍선, Zz, 반짝임, 돋보기)이 조금씩 움직인다. 새 카드는 빛이 한 번 쓸고 지나간다(`shine`). `press`는 누를 때 짧게 진동한다. 대화 화면: 내 말은 오른쪽에서 튀어 들어오고(`slideIn`), 비서의 말은 민트 커서와 함께 찍히며 소리로 읽는 동안 앞의 점이 숨 쉰다. 새 카드 안의 줄은 차례로 떠오른다(`LocalFresh`, `cascade`). 진행 문구는 위로 밀리며 바뀌고, 기다리는 동안 입력창 테두리에 빛이 흐르며, 마이크·보내기·멈추기는 튀듯 바뀐다. 항목이 생기거나 사라지면 `animateItem`으로 자리를 옮긴다.
 - 새로 생긴 말과 카드만 떠오르고 비서의 말만 타자처럼 찍힌다 (`firstNew`, `played`). 저장된 대화를 열 때와 스크롤로 다시 볼 때는 움직이지 않는다.
+- 맥으로 가는 연결은 `overTailscale`(AndroidPhone.kt)로만 연다 (`Llm`의 `open`, `mac`). `URL.openConnection`으로 바로 열면 Tailscale이 꺼졌을 때 같은 주소로 답하는 아무 기계에나 열쇠와 기억이 평문으로 나간다 (2026-12-28 에뮬레이터에서 재현).
+- 남이 쓴 글을 모델에 넘기는 도구를 더하면 `outside = true`를 붙인다. 되돌릴 수 없거나 밖으로 내보낼 수 있는 입력이 있으면 `asks`로 승인 카드를 띄우고 `approval()`과 `Approval.words`에 글을 넣는다 (`FooledTest`).
 - 2등급(문자 보내기, 전화 걸기)은 `Gate`의 `ask`가 `Item.Ask` 승인 카드를 띄우고 사용자가 끝까지 밀 때까지 기다린다. 카드 내용은 `approval()`이 실행할 입력으로 만든다. 카드는 처음 보는 사람도 읽히게 묻는 한 문장(`question`), 받는 사람 한 줄(첫 글자 동그라미, 번호는 `PhoneNumberUtils`로 "010-1234-5678"), "보낼 내용" 말풍선, 밀기와 "끝까지 밀어야 보내져요"뿐이다. 끝나면 "✓ 승인했어요" 또는 "취소했어요. 보내지 않았어요.". 2등급 도구를 더하면 `PeopleTest`처럼 승인 없이 실행되지 않음을 테스트한다.
 - 일정 고치기·지우기는 `tools()`의 `seen`(이 대화에서 앱이 보여 준 일정)에 있는 id만 받는다. 휴대폰 쪽(`row()`)은 반복 일정과 본인 캘린더가 아닌 것을 null로 거절하고, 고치기 전 값을 되돌리기에 쓴다.
 - 길찾기·날씨의 장소 이름은 `Geocoder.getFromLocationName`으로 찾는다(한국 안을 먼저). 날씨는 `HttpURLConnection`으로 Open-Meteo를 부르고, 좌표는 소수점 한 자리로 줄여 보낸다. 지도 앱 버튼은 `<queries>`에 적은 앱(네이버 지도, 카카오맵)만 보인다.
@@ -115,7 +117,7 @@ wear/src/main/java/me/andrew/assistant/wear/
 ```bash
 adb -e install -r wear/build/outputs/apk/debug/wear-debug.apk
 adb -e shell am start -n me.andrew.assistant/me.andrew.assistant.wear.Main --ez demo true   # 예시 글을 넣는다. --es screen wait|answer 면 기다리는 화면, 답 화면
-adb -e shell "am start -n me.andrew.assistant/me.andrew.assistant.wear.Main --es ask '내일 일정 알려 줘'"   # 디버그 빌드: 말 대신 글로 휴대폰에 묻는다 (짝지은 휴대폰이 없으면 "휴대폰에 닿지 않아요")
+adb -e shell "am start -n me.andrew.assistant/me.andrew.assistant.wear.Ask --es ask '내일 일정 알려 줘'"   # 디버그 빌드: 말 대신 글로 휴대폰에 묻는다 (짝지은 휴대폰이 없으면 "휴대폰에 닿지 않아요")
 adb -e shell am broadcast -a com.google.android.wearable.app.DEBUG_SURFACE --es operation add-tile --ecn component me.andrew.assistant/me.andrew.assistant.wear.Tile
 adb -e shell am broadcast -a com.google.android.wearable.app.DEBUG_SYSUI --es operation show-tile --ei index 0
 # 시계 화면 조각: 칸이 있는 시계 화면(AnalogArc)으로 바꾸고 칸 0~3에 넣는다 (type 3 짧은 글, 5 고리)

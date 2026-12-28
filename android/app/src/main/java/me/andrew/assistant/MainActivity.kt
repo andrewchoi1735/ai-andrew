@@ -442,8 +442,9 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra("listen", false)) listen()
         if (demoing) demoAsks++
-        // 디버그 빌드만: 떠 있는 앱에 말을 보낸다 (adb는 한글을 입력하지 못한다). adb shell am start -n me.andrew.assistant/.MainActivity --es ask '서울 날씨 알려 줘'
-        if (BuildConfig.DEBUG) intent.getStringExtra("ask")?.let { heard(it) }
+        // 디버그 빌드만: 떠 있는 앱에 말을 보낸다 (adb는 한글을 입력하지 못한다). adb shell am start -n me.andrew.assistant/.Ask --es ask '서울 날씨 알려 줘'
+        // adb만 열 수 있는 입구(.Ask, src/debug)로 온 것만 듣는다. 전에는 휴대폰의 다른 앱도 비서에게 말을 시킬 수 있었다.
+        if (BuildConfig.DEBUG && intent.component?.className == "me.andrew.assistant.Ask") intent.getStringExtra("ask")?.let { heard(it) }
     }
 
     @Composable
@@ -511,11 +512,11 @@ class MainActivity : ComponentActivity() {
                         answer.await()
                     } catch (e: CancellationException) {
                         val i = items.indexOfFirst { it.id == id }
-                        if (i >= 0) items[i] = Item.Ask(id, approval, null, if (approval.text != null) "시간이 지나 취소했어요. 보내지 않았어요." else "시간이 지나 취소했어요. 걸지 않았어요.")
+                        if (i >= 0) items[i] = Item.Ask(id, approval, null, "시간이 지나 취소했어요. ${approval.words[3]}")
                         throw e
                     }
                     val i = items.indexOfFirst { it.id == id }
-                    if (i >= 0) items[i] = Item.Ask(id, approval, null, if (ok) "✓ 승인했어요" else if (approval.text != null) "취소했어요. 보내지 않았어요." else "취소했어요. 걸지 않았어요.")
+                    if (i >= 0) items[i] = Item.Ask(id, approval, null, if (ok) "✓ 승인했어요" else "취소했어요. ${approval.words[3]}")
                     return ok
                 }
             }
@@ -677,7 +678,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(checks) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    val up = Assistant.servers.firstOrNull { reachable(it) }
+                    val up = Assistant.servers.firstOrNull { Assistant.llm.reachable(it) }
                     if (up != null) {
                         val new = online != true || up != Assistant.server
                         Assistant.server = up
@@ -1501,7 +1502,7 @@ private fun ApprovalCard(item: Item.Ask) {
     ) {
         // 처음 보는 사람도 읽히게 (2026-12-18): 묻는 한 문장, 받는 사람 한 줄, 보낼 내용 말풍선, 밀기. 영문 꼬리표·"받는 사람" 같은 칸 이름은 뺐다
         Text(a.question, style = MaterialTheme.typography.titleLarge.phrase, fontWeight = FontWeight.Bold)
-        Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (a.number.isNotEmpty()) Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(if (a.known) MintSoft else colors.errorContainer),
                 contentAlignment = Alignment.Center,
@@ -1513,7 +1514,7 @@ private fun ApprovalCard(item: Item.Ask) {
             }
         }
         if (a.text != null) {
-            Text("보낼 내용", Modifier.padding(top = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+            Text(a.words[0], Modifier.padding(top = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
             // 내 말풍선과 같은 모양: 내가 보내는 글
             Text(
                 a.text,
@@ -1528,9 +1529,9 @@ private fun ApprovalCard(item: Item.Ask) {
         Spacer(Modifier.height(18.dp))
         val answer = item.answer
         if (answer != null) {
-            Slide(if (a.text != null) "밀어서 보내기" else "밀어서 전화 걸기") { answer.complete(true) }
+            Slide(a.words[1]) { answer.complete(true) }
             Text(
-                if (a.text != null) "끝까지 밀어야 보내져요. 그 전에는 보내지 않아요." else "끝까지 밀어야 걸려요. 그 전에는 걸지 않아요.",
+                a.words[2],
                 Modifier.fillMaxWidth().padding(top = 8.dp), style = MaterialTheme.typography.bodySmall.phrase,
                 color = colors.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )

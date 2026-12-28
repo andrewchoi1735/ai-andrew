@@ -81,8 +81,8 @@ class WatchListener : WearableListenerService() {
                 repeat(h.length()) { h.remove(0) }
                 stored?.optJSONArray("history")?.let { for (i in 0 until it.length()) h.put(it.get(i)) }
 
-                if (!reachable(Assistant.server)) Assistant.servers.firstOrNull { reachable(it) }?.let { Assistant.server = it }
-                val online = Keys.model.isNotEmpty() && reachable(Assistant.server)
+                if (!Assistant.llm.reachable(Assistant.server)) Assistant.servers.firstOrNull { Assistant.llm.reachable(it) }?.let { Assistant.server = it }
+                val online = Keys.model.isNotEmpty() && Assistant.llm.reachable(Assistant.server)
                 // 기록 길이를 그 맥의 문맥에 맞춘다 (휴대폰 화면의 비서와 따로 든다)
                 if (online) runCatching { agent.fit(Assistant.llm.context()) }
                 val local = offline(text, LocalTime.now())

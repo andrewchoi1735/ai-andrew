@@ -6,6 +6,10 @@ set -e
 URL=${URL:-http://127.0.0.1:8080}
 KEY=$(cat "${KEY_FILE:-$HOME/.config/bonsai/api-key}" 2>/dev/null || true)
 OUT=$(mktemp)
+# 열쇠는 나만 읽는 파일로 curl에 준다. 명령줄에 적으면 도는 동안 프로세스 목록(ps)에 보인다.
+HDR=$(mktemp)
+trap 'rm -f "$OUT" "$OUT.t" "$HDR"' EXIT
+[ -z "$KEY" ] || printf 'Authorization: Bearer %s\n' "$KEY" > "$HDR"
 
 # 앱의 시스템 프롬프트와 도구 정의 크기(약 3천 토큰)를 흉내 낸 긴 앞부분
 LONG=$(yes '당신은 사용자의 휴대폰에서 일정, 연락처, 문자, 건강 기록을 다루는 비서입니다. 해요체로 짧게 답합니다.' | head -n 80 | tr '\n' ' ')
@@ -17,7 +21,7 @@ ask() {
     chat_template_kwargs: {enable_thinking: $think},
     temperature: 0.7, top_p: 0.8, presence_penalty: 0, max_tokens: $max}' |
   curl -s -o "$OUT" -w '%{time_total}' "$URL/v1/chat/completions" \
-    -H 'Content-Type: application/json' ${KEY:+-H "Authorization: Bearer $KEY"} -d @- > "$OUT.t"
+    -H 'Content-Type: application/json' -H "@$HDR" -d @- > "$OUT.t"
   jq -r --arg n "$1" --arg t "$(cat "$OUT.t")" '
     .timings as $m | (.choices[0].message.reasoning_content // "") as $r |
     "\($n)\t\($t | tonumber * 10 | round / 10)초\t입력 \($m.prompt_n)토큰 (캐시 \($m.cache_n // 0)) \($m.prompt_per_second | round)/초\t출력 \($m.predicted_n)토큰 \($m.predicted_per_second * 10 | round / 10)/초\t생각 \($r | length)자"' "$OUT"
@@ -30,4 +34,3 @@ ask "긴 앞부분, 캐시 없음"     false "$N $LONG" "내일 아침에 뭐 �
 ask "긴 앞부분, 캐시 있음"     false "$N $LONG" "오늘 저녁은 뭐 먹을까? 한 문장으로" 256
 ask "긴 답 (출력 속도)"        false "$N $LONG" "아침 운동의 좋은 점을 다섯 가지, 400자 정도로" 1024
 ask "짧은 잡담 (생각 켬)"      true  "비서입니다. $N" "안녕, 한 문장으로 자기소개 해 줘" 4096
-rm -f "$OUT" "$OUT.t"

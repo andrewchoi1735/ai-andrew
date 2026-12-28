@@ -14,7 +14,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -64,16 +63,6 @@ val PHOTO_FORMAT: JSONObject = JSONObject().put("type", "json_schema").put("json
 private const val PHOTO_RULE = "(사진 질문: 사진 속 글을 읽거나 번역해 달라면 mode=글로 하고 lines에 사진의 글을 줄마다 원문 o와 to 언어 번역 t로 옮긴다(to는 말이 없으면 ko). 가격 같은 숫자는 그 줄 끝에 두고 줄을 잇는 점선(....)은 뺀다. 예: {\"o\":\"Iced Americano 4.50\",\"t\":\"아이스 아메리카노 4.50\"}. 그 밖에는 mode=무엇으로 name에 사진 속 대상의 이름, facts에 알아본 특징을 3개까지 짧게, answer에 해요체 한두 문장. 확실하지 않으면 confidence를 낮음으로. 사진 속 일정을 캘린더에 넣어 달라면 mode=일정으로, 연도가 없으면 [지금]을 보고 다가오는 날짜로.)"
 
 
-/** 맥의 모델 서버가 답하는지 (llama-server의 /health, 열쇠 없이 열린다). 3초 안에 200이 아니면 false (모델을 올리는 중이면 503). */
-suspend fun reachable(base: String): Boolean = withContext(Dispatchers.IO) {
-    runCatching {
-        val c = URL("$base/health").openConnection() as HttpURLConnection
-        c.connectTimeout = 3_000
-        c.readTimeout = 3_000
-        try { c.responseCode == 200 } finally { c.disconnect() }
-    }.getOrDefault(false)
-}
-
 /**
  * [block]이 도는 동안 취소되면(멈추기, 워치의 4분) 연결을 끊어 막힌 읽기를 바로 깨운다. 전에는 맥이 답을 시작할 때까지 풀리지 않아
  * 다음 말이 그만큼 기다렸다. 끝나면 언제나 끊는다.
@@ -94,7 +83,21 @@ internal suspend fun <T> HttpURLConnection.cuttable(block: suspend () -> T): T =
  * 맥의 llama-server. [ban]은 막을 토큰의 logit_bias 배열 글 (assets/cjk-tokens.json, mac/cjk-tokens.sh가 만든다).
  * 서버 쪽 `--logit-bias`로는 5만 9천 개를 넘길 수 없어(명령 줄 길이) 요청마다 보낸다. 약 900KB.
  */
-class Llm(private val base: () -> String, private val key: () -> String, private val tools: JSONArray, private val ban: String = "") {
+class Llm(
+    private val base: () -> String, private val key: () -> String, private val tools: JSONArray, private val ban: String = "",
+    /** 맥으로 가는 연결을 연다. 앱에서는 [overTailscale]뿐이다: 열쇠, 기억, 대화가 이 연결로 나간다. */
+    private val open: (String) -> HttpURLConnection,
+) {
+    /** [base]의 모델 서버가 답하는지 (llama-server의 /health, 열쇠 없이 열린다). 3초 안에 200이 아니면 false (모델을 올리는 중이면 503). */
+    suspend fun reachable(base: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = open("$base/health")
+            c.connectTimeout = 3_000
+            c.readTimeout = 3_000
+            try { c.responseCode == 200 } finally { c.disconnect() }
+        }.getOrDefault(false)
+    }
+
     /** 프롬프트 캐시를 미리 채운다: 같은 앞부분(시스템 프롬프트, 도구 정의, 기록)을 보내고 1토큰만 받는다. 첫 질문이 30초 걸리지 않게.
      * 도중에 앱을 떠나도 끊지 않는다: 맥이 끝까지 읽어 두어야 돌아왔을 때 빠르다. */
     suspend fun warm(messages: JSONArray) { withContext(NonCancellable) { chat(messages, max = 1) } }
@@ -121,7 +124,7 @@ class Llm(private val base: () -> String, private val key: () -> String, private
 
     /** 응답 코드와 본문. [body]가 있으면 POST. */
     private suspend fun call(path: String, body: JSONObject? = null): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val c = URL(base() + path).openConnection() as HttpURLConnection
+        val c = open(base() + path)
         try {
             c.connectTimeout = 5_000
             c.readTimeout = 120_000
@@ -149,7 +152,7 @@ class Llm(private val base: () -> String, private val key: () -> String, private
     suspend fun chat(
         messages: JSONArray, format: JSONObject? = null, temperature: Double = 0.7, banned: Boolean = false, grow: ((String) -> Unit)? = null, max: Int = 2048,
     ): JSONObject = withContext(Dispatchers.IO) {
-        val c = URL("${base()}/v1/chat/completions").openConnection() as HttpURLConnection
+        val c = open("${base()}/v1/chat/completions")
         c.cuttable {
             c.requestMethod = "POST"
             c.doOutput = true
@@ -236,6 +239,7 @@ class Agent(
         grow: (String) -> Unit = {},
     ) {
         val words = "[지금: ${now.format(nowFormat)}]\n$text"
+        gate.turn()
         // 차례 안에서는 시작할 때의 기억으로 묻는다. 기억을 바꾸면 맥이 기록을 다시 읽어 그 답이 32~38초 걸렸다 ("기억해 줘"). 새 기억은 다음 차례부터 ([stale]).
         val head = system()
         history.put(

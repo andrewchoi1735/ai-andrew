@@ -485,7 +485,7 @@ class AndroidPhone(
     }
 
     override suspend fun mac(action: String, value: String): org.json.JSONObject = withContext(Dispatchers.IO) {
-        val c = java.net.URL(server().replace(Regex(":8080$"), ":8081") + "/run").openConnection() as java.net.HttpURLConnection
+        val c = overTailscale(context, server().replace(Regex(":8080$"), ":8081") + "/run")
         c.connectTimeout = 5_000
         c.readTimeout = 15_000
         c.requestMethod = "POST"
@@ -582,4 +582,24 @@ object Keys {
     private fun open(b: ByteArray): ByteArray = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         .apply { init(javax.crypto.Cipher.DECRYPT_MODE, secret(), javax.crypto.spec.GCMParameterSpec(128, b, 0, 12)) }
         .doFinal(b, 12, b.size - 12)
+}
+
+/** Tailscale이 기기에 주는 주소인지 (100.64.0.0/10, fd7a:115c:a1e0::/48). */
+fun tailnet(a: java.net.InetAddress): Boolean = a.address.let { b ->
+    if (b.size == 4) b[0] == 100.toByte() && b[1].toInt() and 0xC0 == 0x40
+    else b.take(6) == listOf(0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0).map { it.toByte() }
+}
+
+/**
+ * 맥으로 가는 연결. Tailscale의 VPN에 묶어서만 연다. Tailscale이 꺼져 있으면 100.x 주소가 지금 붙은 와이파이로 나가, 그 주소로 답하는
+ * 아무 기계에나 열쇠와 기억과 대화를 평문으로 보냈다 (2026-12-28). 다른 곳으로 넘기는 답(redirect)도 따라가지 않는다.
+ */
+fun overTailscale(context: Context, url: String): java.net.HttpURLConnection {
+    val net = context.getSystemService(android.net.ConnectivityManager::class.java)
+    @Suppress("DEPRECATION") // 붙어 있는 망을 지금 바로 알려 주는 다른 길이 없다
+    val vpn = net.allNetworks.firstOrNull { n ->
+        net.getNetworkCapabilities(n)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true &&
+            net.getLinkProperties(n)?.linkAddresses.orEmpty().any { tailnet(it.address) }
+    } ?: throw java.io.IOException("Tailscale이 꺼져 있다")
+    return (vpn.openConnection(java.net.URL(url)) as java.net.HttpURLConnection).apply { instanceFollowRedirects = false }
 }

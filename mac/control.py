@@ -91,6 +91,8 @@ def run(action, value):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 10  # 보내다 만 연결을 붙잡고 있지 않는다 (열쇠 없이도 걸어 둘 수 있다)
+
     def log_message(self, *args):  # 요청 내용을 남기지 않는다 (P3)
         pass
 
@@ -104,9 +106,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         key = open(KEY).read().strip()
-        if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + key):
+        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + key).encode()):
             return self.reply(401, {"error": "열쇠가 맞지 않습니다"})
-        size = int(self.headers.get("Content-Length") or 0)
+        size = self.headers.get("Content-Length") or ""
+        size = int(size) if re.fullmatch(r"[0-9]{1,6}", size) else 0
         if self.path != "/run" or not 0 < size <= 2048:
             return self.reply(400, {"error": "잘못된 요청입니다"})
         try:
@@ -123,6 +126,29 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"error": "맥에서 실행하지 못했습니다"})
 
 
+def serverchecks():
+    """열쇠가 틀리거나 형식이 깨진 요청, 보내다 만 연결. 가짜 열쇠를 쓰고 맥을 건드리지 않는다."""
+    import socket, tempfile
+    global KEY, run
+    before = KEY, run, Handler.timeout
+    with tempfile.NamedTemporaryFile("w", suffix=".key") as f:
+        f.write("test"); f.flush()
+        KEY, run, Handler.timeout = f.name, lambda action, value: {}, 0.3
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def ask(auth, size, body=b'{"action":"status"}'):
+            with socket.create_connection(server.server_address, timeout=3) as s:
+                s.sendall(f"POST /run HTTP/1.1\r\nAuthorization: {auth}\r\nContent-Length: {size}\r\n\r\n".encode() + body)
+                return s.recv(100).split(b" ")[1:2]
+        assert ask("Bearer test", 19) == [b"200"]
+        assert ask("", 19) == ask("Bearer no", 19) == ask("Bearer é", 19) == [b"401"]
+        assert ask("Bearer test", "abc") == ask("Bearer test", -1) == ask("Bearer test", 9999) == [b"400"]
+        assert ask("Bearer test", 500) == []  # 덜 보내면 답 없이 끊는다
+        server.shutdown()
+        KEY, run, Handler.timeout = before
+
+
 def selfcheck():
     installed = ["Safari", "Google Chrome", "Chrome Remote Desktop", "Music"]
     assert check("status", "", installed) is None
@@ -137,6 +163,7 @@ def selfcheck():
     assert app_named("chrome", installed) is None  # 둘이 겹치면 고르지 않는다
     assert app_named("musi", installed) == "Music"
     assert check("quit", "Finder2", installed)
+    serverchecks()
     print("ok")
 
 
