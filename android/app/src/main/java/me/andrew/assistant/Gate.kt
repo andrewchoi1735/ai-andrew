@@ -46,12 +46,16 @@ class Gate(
         return try {
             tool.run(input)
         } catch (_: Denied) {
-            "사용자가 휴대폰에서 접근을 허용하지 않았습니다."
+            DENIED
         } catch (e: CancellationException) {
             throw e // 멈추기. 삼키면 모델이 남은 도구를 마저 부른다
         } catch (e: Exception) {
             // 오류 내용에는 개인 데이터가 섞일 수 있어 모델에 넘기지 않는다 (P3).
             "휴대폰에서 실행하지 못했습니다."
         }
+    }
+
+    companion object {
+        const val DENIED = "사용자가 휴대폰에서 접근을 허용하지 않았습니다."
     }
 }

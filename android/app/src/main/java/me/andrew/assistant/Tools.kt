@@ -1190,6 +1190,13 @@ fun offline(text: String, now: java.time.LocalTime): Pair<String, JSONObject>? {
     return null
 }
 
+/** [offline]을 게이트로 실행한 결과를 사용자에게 할 말로. 참이면 했다. 전에는 거절되거나 실패해도, 일정이 없어도 "바로 했어요"라고만 했다. */
+fun offlineSaid(result: String): Pair<Boolean, String> {
+    val summary = runCatching { JSONObject(result).getString("summary") }.getOrNull()
+    return if (summary != null) true to "맥에 닿지 않아 휴대폰에서 바로 했어요. $summary"
+    else false to "맥에 닿지 않고, 휴대폰에서도 하지 못했어요." + if (result == Gate.DENIED) " 권한을 허용한 뒤 다시 말해 주세요." else ""
+}
+
 /**
  * 어느 대화에도 남지 않은 사진을 지운다 (대화를 지운 뒤, P3). 사진 이름(만든 시각.jpg)이 대화 파일 글에 없으면 지운다.
  * 1시간 안에 만든 것은 둔다: 아직 저장되지 않은 지금 대화나 입력창이 쓰고 있을 수 있다. 예시 사진(demo.jpg)도 둔다.

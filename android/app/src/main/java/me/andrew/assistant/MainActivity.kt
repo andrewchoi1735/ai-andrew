@@ -18,6 +18,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.runtime.mutableIntStateOf
@@ -583,8 +585,8 @@ class MainActivity : ComponentActivity() {
             val mark = items.size
             val chat = file
             suspend fun here(l: Pair<String, JSONObject>) {
-                agent.gate.execute(l.first, l.second.toString())
-                add { Item.Notice(it, "맥에 닿지 않아 휴대폰에서 바로 했어요.", ok = true) }
+                val (ok, words) = offlineSaid(agent.gate.execute(l.first, l.second.toString()))
+                add { Item.Notice(it, words, ok = ok) }
             }
             job = scope.launch {
                 try {
@@ -884,7 +886,8 @@ class MainActivity : ComponentActivity() {
                         } }
                         }
                     }
-                    if (working) item(key = "status") { Box(Modifier.animateItem()) { Working(doingText(status!!), steps) } }
+                    // 값을 붙잡아 쓴다: 답이 바로 끝나면 줄이 사라지기 전에 status가 먼저 비어 앱이 죽었다 (2026-12-28)
+                    status?.takeIf { working }?.let { now -> item(key = "status") { Box(Modifier.animateItem()) { Working(doingText(now), steps) } } }
                     if (next.isNotEmpty()) item(key = "next") {
                         Row(Modifier.animateItem().rise().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             next.forEach { (label, prompt) -> Example("$label ›") { send(prompt) } }
@@ -924,7 +927,7 @@ private fun Pulse(active: Boolean, color: Color = Mint) {
 
 /** 테두리 있는 동그란 버튼. 아이콘은 [draw]로 직접 그린다 (아이콘 라이브러리 없이). */
 @Composable
-private fun RoundButton(onClick: () -> Unit, draw: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit) {
+private fun RoundButton(name: String, onClick: () -> Unit, draw: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit) {
     val color = MaterialTheme.colorScheme.onSurface
     Box(
         Modifier
@@ -932,7 +935,7 @@ private fun RoundButton(onClick: () -> Unit, draw: androidx.compose.ui.graphics.
             .size(40.dp)
             .clip(CircleShape)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-            .press(onClick = onClick),
+            .press(name = name, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Canvas(Modifier.size(16.dp)) { draw(color) } }
 }
@@ -957,16 +960,16 @@ private fun TopBar(busy: Boolean, online: Boolean?, voice: Boolean, speaking: Bo
                 .clip(CircleShape)
                 .background(if (speaking) Mint.copy(alpha = 0.14f) else Color.Transparent)
                 .border(1.dp, if (voice) Mint.copy(alpha = 0.6f) else colors.outlineVariant, CircleShape)
-                .press(onClick = onVoice),
+                .press(name = if (speaking) "읽기 멈추기" else if (voice) "소리로 읽기 끄기" else "소리로 읽기 켜기", onClick = onVoice),
             contentAlignment = Alignment.Center,
         ) {
             if (speaking) Equalizer(Mint) else Canvas(Modifier.size(18.dp)) { speaker(if (voice) Mint else colors.outline, voice) }
         }
-        RoundButton(onList) { c -> // 목록: 가로줄 셋
+        RoundButton("대화 목록과 설정", onList) { c -> // 목록: 가로줄 셋
             val w = size.width
             for (y in listOf(0.2f, 0.5f, 0.8f)) drawLine(c, Offset(0f, w * y), Offset(w, w * y), w * 0.1f)
         }
-        RoundButton(onNew) { c -> // 새 대화: 더하기
+        RoundButton("새 대화", onNew) { c -> // 새 대화: 더하기
             val w = size.width
             drawLine(c, Offset(w / 2, 0f), Offset(w / 2, w), w * 0.1f)
             drawLine(c, Offset(0f, w / 2), Offset(w, w / 2), w * 0.1f)
@@ -1316,7 +1319,7 @@ private fun InputBar(
         var menu by remember { mutableStateOf(false) }
         Box {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !busy) { menu = true },
+                Modifier.size(44.dp).clip(CircleShape).clickable(enabled = !busy) { menu = true }.semantics { contentDescription = "사진 붙이기" },
                 contentAlignment = Alignment.Center,
             ) { Lens(if (busy) colors.outline else colors.onSurface) }
             androidx.compose.material3.DropdownMenu(menu, { menu = false }, containerColor = colors.surfaceContainerHigh) {
@@ -1354,7 +1357,7 @@ private fun InputBar(
                 .clip(CircleShape)
                 .background(if (busy) colors.surfaceContainerHigh else Mint)
                 .border(1.dp, if (busy) Mint.copy(alpha = 0.6f) else Color.Transparent, CircleShape)
-                .press { if (busy) onStop() else if (typed) onSend() else onMic() },
+                .press(name = if (busy) "멈추기" else if (typed) "보내기" else "말하기") { if (busy) onStop() else if (typed) onSend() else onMic() },
             contentAlignment = Alignment.Center,
         ) {
             // 마이크 → 보내기 → 멈추기가 바뀔 때 튀듯 커지며 바뀐다

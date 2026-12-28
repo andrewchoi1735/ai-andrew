@@ -38,6 +38,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -93,7 +97,7 @@ fun Modifier.slideIn(play: Boolean): Modifier {
 
 /** 누르면 살짝 작아지고 짧게 진동하는 클릭. */
 @Composable
-fun Modifier.press(enabled: Boolean = true, onClick: () -> Unit): Modifier {
+fun Modifier.press(enabled: Boolean = true, name: String? = null, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.95f else 1f, tween(120), label = "press")
@@ -101,7 +105,7 @@ fun Modifier.press(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     return graphicsLayer { scaleX = scale; scaleY = scale }.clickable(source, null, enabled) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onClick()
-    }
+    }.then(if (name == null) Modifier else Modifier.semantics { contentDescription = name; role = Role.Button }) // 그림만 있는 버튼의 이름 (화면 읽기)
 }
 
 /** 새 카드 위를 빛이 한 번 비스듬히 쓸고 지나간다. [play]가 false면 아무것도 하지 않는다. */

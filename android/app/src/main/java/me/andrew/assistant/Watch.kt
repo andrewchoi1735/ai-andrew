@@ -88,8 +88,7 @@ class WatchListener : WearableListenerService() {
                 val local = offline(text, LocalTime.now())
                 said = when {
                     !online && local != null -> {
-                        agent.gate.execute(local.first, local.second.toString())
-                        "맥에 닿지 않아 휴대폰에서 바로 했어요."
+                        offlineSaid(agent.gate.execute(local.first, local.second.toString())).second
                     }
                     Keys.model.isEmpty() -> "휴대폰에 모델 열쇠가 없어요."
                     !online -> "맥에 닿지 않아요. 맥에서 서버를 켜 두어야 해요."

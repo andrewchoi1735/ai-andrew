@@ -557,6 +557,27 @@ class MemoryTest {
 
 /** 맥 없이 알아듣는 말: 정해진 꼴만, 나머지는 null. */
 class OfflineTest {
+    /** 실제로 한 결과대로 말한다: 실패, 권한 거절, 일정 없음. */
+    @Test fun saysWhatReallyHappened() = runBlocking {
+        var fail: Exception? = null
+        val phone = object : Phone {
+            override suspend fun events(from: LocalDateTime, to: LocalDateTime): List<Event> { fail?.let { throw it }; return emptyList() }
+            override suspend fun addEvent(event: Event, private: Boolean) = null
+            override suspend fun deleteEvent(id: Long) {}
+        }
+        val screen = object : Screen {
+            override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) {}
+            override fun notice(text: String, undo: (suspend () -> Unit)?) {}
+        }
+        val gate = Gate(tools(phone, screen)) { _, _ -> false }
+        suspend fun said() = offlineSaid(gate.execute("calendar_left", "{}"))
+        assertEquals(true to "맥에 닿지 않아 휴대폰에서 바로 했어요. 오늘과 내일은 일정이 없어요.", said())
+        fail = Denied()
+        assertEquals(false to "맥에 닿지 않고, 휴대폰에서도 하지 못했어요. 권한을 허용한 뒤 다시 말해 주세요.", said())
+        fail = IllegalStateException()
+        assertEquals(false to "맥에 닿지 않고, 휴대폰에서도 하지 못했어요.", said())
+    }
+
     private val nine = java.time.LocalTime.of(21, 0)
     // 앞의 값만 본다 (JSONObject는 열쇠 차례를 지키지 않는다). label은 비고 repeat은 빈 배열이어야 한다.
     private fun say(s: String, now: java.time.LocalTime = nine) = offline(s, now)?.let { (name, i) ->
