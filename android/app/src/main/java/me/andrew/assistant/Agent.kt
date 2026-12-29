@@ -7,6 +7,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -167,27 +168,47 @@ class Llm(
     suspend fun chat(
         messages: JSONArray, format: JSONObject? = null, temperature: Double = 0.7, banned: Boolean = false, grow: ((String) -> Unit)? = null, max: Int = 2048,
     ): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("messages", messages)
+            .put("tools", tools)
+            .put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
+            // presence_penalty는 0. 1.5면 앞에 나온 낱말을 피하느라 이름과 장소를 베껴 쓰다 틀린다 ("연세치과" → "연세치와").
+            .put("temperature", temperature).put("top_p", 0.8).put("presence_penalty", 0.0)
+            .put("max_tokens", max)
+            .apply { if (format != null) put("response_format", format) }
+            .apply { if (grow != null) put("stream", true) }
+        // ponytail: 5만 9천 쌍을 JSONArray로 들면 요청마다 직렬화가 느려서 글 그대로 끝에 붙인다.
+        val json = (if (banned && ban.isNotEmpty()) body.toString().dropLast(1) + ",\"logit_bias\":$ban}" else body.toString()).toByteArray()
+        try {
+            post(json, grow)
+        } catch (_: Dropped) {
+            delay(1_000)
+            post(json, grow)
+        }
+    }
+
+    /** 맥이 답을 시작하기 전에 끊겼다. 아직 받은 것도 한 일도 없어 한 번 더 보내도 된다 (2026-12-29: 이동통신에서 첫 질문이 한 번 끊겨 "닿지 못했어요"로 끝났다). */
+    private class Dropped(e: IOException) : IOException(e)
+
+    private suspend fun post(json: ByteArray, grow: ((String) -> Unit)?): JSONObject {
         val c = open("${base()}/v1/chat/completions")
-        c.cuttable {
+        return c.cuttable {
             c.requestMethod = "POST"
             c.doOutput = true
-            c.connectTimeout = 10_000
+            c.connectTimeout = 5_000 // 두 번 해도 전처럼 10초쯤
             c.readTimeout = 180_000
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("Authorization", "Bearer ${key()}")
-            val body = JSONObject()
-                .put("messages", messages)
-                .put("tools", tools)
-                .put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
-                // presence_penalty는 0. 1.5면 앞에 나온 낱말을 피하느라 이름과 장소를 베껴 쓰다 틀린다 ("연세치과" → "연세치와").
-                .put("temperature", temperature).put("top_p", 0.8).put("presence_penalty", 0.0)
-                .put("max_tokens", max)
-                .apply { if (format != null) put("response_format", format) }
-                .apply { if (grow != null) put("stream", true) }
-            // ponytail: 5만 9천 쌍을 JSONArray로 들면 요청마다 직렬화가 느려서 글 그대로 끝에 붙인다.
-            val json = if (banned && ban.isNotEmpty()) body.toString().dropLast(1) + ",\"logit_bias\":$ban}" else body.toString()
-            c.outputStream.use { it.write(json.toByteArray()) }
-            if (c.responseCode != 200) throw IOException("model ${c.responseCode}")
+            var sent = false
+            val code = try {
+                c.outputStream.use { it.write(json) }
+                sent = true
+                c.responseCode
+            } catch (e: IOException) {
+                if (sent && e is java.net.SocketTimeoutException) throw e // 3분을 기다렸다. 또 기다리게 하지 않는다
+                throw Dropped(e)
+            }
+            if (code != 200) throw IOException("model $code")
             if (grow != null) c.inputStream.bufferedReader().use { stream(it, grow) }
             else JSONObject(c.inputStream.bufferedReader().readText())
                 .getJSONArray("choices").getJSONObject(0).getJSONObject("message")

@@ -659,7 +659,9 @@ class MainActivity : ComponentActivity() {
                     else if (agent.stale) scope.launch { runCatching { agent.warm() } }
                 } catch (e: CancellationException) {
                     throw e // 멈추기: 화면은 stop()이 이미 정리했다
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    // 오류의 종류만 남긴다 (글과 주소는 빼고). 전에는 삼켜서 왜 끊겼는지 알 수 없었다.
+                    android.util.Log.w("Assistant", "차례가 끊겼다: ${(e.cause ?: e).javaClass.simpleName}")
                     online = false
                     // 모델이 도구를 이미 돌리고 끊겼으면(카드나 말이 생겼으면) 두 번 하지 않는다
                     if (local != null && items.size == mark) { here(local); return@launch }

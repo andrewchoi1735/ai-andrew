@@ -360,6 +360,32 @@ class AgentTest {
         }
     }
 
+    /** 답이 시작되기 전에 끊기면 한 번만 다시 보낸다. 맥이 거절한 것(401)은 다시 보내지 않는다. */
+    @Test fun aDroppedRequestIsSentOnceMore() = runBlocking {
+        fun answer(code: Int) = java.net.ServerSocket(0).also { server ->
+            Thread { runCatching { while (true) server.accept().use { s ->
+                val r = s.getInputStream().bufferedReader()
+                val n = generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.firstOrNull { it.startsWith("Content-Length", true) }?.substringAfter(":")?.trim()?.toInt() ?: 0
+                generateSequence { r.readLine() }.takeWhile { it.isNotEmpty() }.count()
+                repeat(n) { r.read() }
+                val body = """{"choices":[{"message":{"content":"네"}}]}"""
+                s.getOutputStream().write("HTTP/1.1 $code X\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body".toByteArray())
+            } } }.apply { isDaemon = true }.start()
+        }
+        val dead = java.net.ServerSocket(0).use { it.localPort } // 아무도 듣지 않는 곳
+        suspend fun ask(vararg ports: Int): Pair<Int, Result<JSONObject>> {
+            var n = 0
+            val llm = Llm({ "" }, { "k" }, JSONArray()) { java.net.URL("http://127.0.0.1:${ports[minOf(n++, ports.size - 1)]}$it").openConnection() as java.net.HttpURLConnection }
+            val got = runCatching { llm.chat(JSONArray()) }
+            return n to got
+        }
+        answer(200).use { ok -> answer(401).use { no ->
+            ask(dead, ok.localPort).let { (n, got) -> assertEquals(2, n); assertEquals("네", got.getOrThrow().getString("content")) }
+            ask(dead).let { (n, got) -> assertEquals(2, n); assertTrue(got.exceptionOrNull() is java.io.IOException) }
+            ask(no.localPort).let { (n, got) -> assertEquals(1, n); assertTrue(got.exceptionOrNull() is java.io.IOException) }
+        } }
+    }
+
     @Test fun anEmptyReplyOrAStreamErrorIsNotSilent() = runBlocking {
         val said = mutableListOf<String>()
         Agent({ _, _ -> JSONObject().put("content", "") }, Gate(emptyList()) { _, _ -> false }, system = { "S" }).send("안녕", { said += it })
