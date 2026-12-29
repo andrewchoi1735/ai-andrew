@@ -38,6 +38,7 @@ app/src/main/java/me/andrew/assistant/
   Watch.kt         워치의 말 받기(WatchListener, /ask → /doing·/answer)와 카드를 워치용 세 칸으로 줄이기(watchCard), 쓱 보기 글 넣기(/glance, sendGlance)
   Background.kt    앱 밖에서 도는 것: 아침 브리핑(Morning, MorningReceiver)과 홈 화면 위젯(Widget). 모델을 부르지 않는다
   Motion.kt        움직임: 떠오르기(rise), 누름(press), 타자(Typewriter), 훑는 빛, 점, 이퀄라이저, 자라기(grow). Compose 기본 애니메이션만
+  Notes.kt         쌓인 알림 읽기(`NoteListener`). 물을 때만 읽고, 알림이 올 때 도는 코드를 넣지 않는다
   Web.kt           앱 안의 웹 화면: 사용자가 연 페이지 보여 주기, [읽고 다시 답하기]·[읽고 요약하기]
   MainActivity.kt  대화 화면
 (network.xml은 빌드가 서버 목록으로 만든다. 평문 HTTP를 그 맥들에만 허용)

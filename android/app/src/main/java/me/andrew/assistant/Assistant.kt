@@ -58,6 +58,7 @@ object Assistant {
         val screen = object : Screen {
             override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) { (watch ?: ui)?.card(surface, undo) }
             override fun notice(text: String, undo: (suspend () -> Unit)?) { (watch ?: ui)?.notice(text, undo) }
+            override fun offer(text: String, label: String, action: suspend () -> Unit) { (watch ?: ui)?.offer(text, label, action) }
         }
         val all = tools(phone, screen, memory)
         // 2등급은 앱이 그린 승인 카드를 끝까지 밀어야 실행된다 (P1). 모델은 이 카드를 만들 수도 답할 수도 없다.

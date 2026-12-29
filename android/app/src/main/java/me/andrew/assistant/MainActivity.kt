@@ -155,7 +155,8 @@ sealed interface Item {
     data class Said(override val id: Int, val mine: Boolean, val text: String, val photo: String? = null, val live: Boolean = false) : Item
     data class Card(override val id: Int, val surface: JSONObject, val undo: (suspend () -> Unit)? = null, val undone: Boolean = false) : Item
     /** 한 줄 알림. [ok]면 도구가 해낸 일(기억했어요), 아니면 문제(모델에 닿지 못함). */
-    data class Notice(override val id: Int, val text: String, val undo: (suspend () -> Unit)? = null, val ok: Boolean = false) : Item
+    /** [label]이 있으면 버튼은 되돌리기가 아니라 사용자가 할 일(알림 접근 켜기)이고, 눌러도 줄이 남는다. */
+    data class Notice(override val id: Int, val text: String, val undo: (suspend () -> Unit)? = null, val ok: Boolean = false, val label: String? = null) : Item
     /** 2등급 승인 카드 (P1). 앱이 그리고, 끝까지 밀어야 [answer]가 true가 된다. 답하면 [result]가 남는다. */
     data class Ask(override val id: Int, val approval: Approval, val answer: CompletableDeferred<Boolean>?, val result: String? = null) : Item
     /** 한 차례에 거친 단계("캘린더 봤어요"). 두 단계 이상일 때만 남긴다. 접혀 있다가 누르면 펼친다. */
@@ -192,6 +193,7 @@ private fun doingTool(tool: String) = when (tool) {
     "contacts_find" -> "연락처 찾는 중"
     "calls_recent" -> "통화 기록 보는 중"
     "sms_read" -> "문자 읽는 중"
+    "notifications_read" -> "알림 읽는 중"
     "sms_send", "call" -> "승인을 기다리는 중"
     "health_read" -> "건강 기록 보는 중"
     "alarm_set" -> "알람 맞추는 중"
@@ -226,7 +228,7 @@ private class Section(val title: String, val examples: List<Quick>, val note: St
 private val guide = listOf(
     Section("일정", listOf(Quick("내일 일정 알려 줘"), Quick("금요일 3시에 미용실 넣어 줘"))),
     Section("알람 · 타이머", listOf(Quick("7시 반에 깨워 줘"), Quick("라면 타이머 3분"))),
-    Section("전화 · 문자", listOf(Quick("부재중 전화 있었어?"), Quick("엄마한테 곧 간다고 문자 보내 줘")), "문자와 전화는 보내기 전에 꼭 한 번 확인을 받아요."),
+    Section("전화 · 문자", listOf(Quick("부재중 전화 있었어?"), Quick("엄마한테 곧 간다고 문자 보내 줘"), Quick("쌓인 알림 정리해 줘")), "문자와 전화는 보내기 전에 꼭 한 번 확인을 받아요."),
     Section("길 · 이동", listOf(Quick("강남역 가는 길 알려 줘"), Quick("서울역까지 택시 불러 줘")), "지도 앱이나 카카오 T를 목적지를 넣은 채로 열어 줘요. 호출은 직접 눌러요."),
     Section("생활", listOf(Quick("내일 비 와?"), Quick("이번 주 잘 잤어?"), Quick("동네 빵집 찾아 줘")), "검색은 네이버 검색 열쇠가 있을 때만 돼요."),
     Section("사진", listOf(Quick("이 메뉴판 번역해 줘", "이거 번역해 줘", camera = true), Quick("이 꽃 이름이 뭐야?", camera = true))),
@@ -517,6 +519,7 @@ class MainActivity : ComponentActivity() {
                     if (voice) Translation.of(surface)?.let { readForeign = speakIn(it.spoken, it.to) }
                 }
                 override fun notice(text: String, undo: (suspend () -> Unit)?) = add { Item.Notice(it, text, undo, ok = true) }
+                override fun offer(text: String, label: String, action: suspend () -> Unit) = add { Item.Notice(it, text, action, ok = true, label = label) }
                 override suspend fun permit(permissions: Array<String>) = this@MainActivity.permit(permissions)
                 override suspend fun approve(tool: Tool, input: JSONObject): Boolean {
                     val approval = approval(tool.name, input, phone)
@@ -906,7 +909,7 @@ class MainActivity : ComponentActivity() {
                                         scope.launch {
                                             undo()
                                             val i = items.indexOfFirst { it.id == item.id }
-                                            if (i >= 0) items[i] = item.copy(text = "되돌렸어요: ${item.text.substringAfter(": ")}", undo = null)
+                                            if (i >= 0 && item.label == null) items[i] = item.copy(text = "되돌렸어요: ${item.text.substringAfter(": ")}", undo = null)
                                             save()
                                         }
                                     }
@@ -1335,7 +1338,7 @@ private fun NoticeRow(item: Item.Notice, undo: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (item.ok) Hud("•") else Hud("!", MaterialTheme.colorScheme.error)
         Text(item.text, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (undo != null) TextButton(onClick = undo) { Text("되돌리기", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (undo != null) TextButton(onClick = undo) { Text(item.label ?: "되돌리기", color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 

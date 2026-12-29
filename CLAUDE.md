@@ -55,7 +55,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 | component | 도구 | 속성 |
 |---|---|---|
 | `ScheduleCard` | `calendar_read`, `calendar_left`, `calendar_add`, `calendar_update`, `calendar_delete` (모두 앱이 만든다) | `title`, `note` (제목 아래 한 줄, 선택), `badges[]` (작은 꼬리표, 선택, 3개까지), `items[]` (`day`: `2026-11-28`, `start`/`end`: `HH:MM`이고 종일이면 빈 문자열, `title`, `place`, `eventId` (선택). 1~20개) |
-| `ListCard` | `contacts_find`, `calls_recent`, `sms_read`, `search` (앱이 만든다) | `kind` (`contacts`, `calls`, `messages`, `search`), `title`, `items[]` (`time`, `title`, `sub`, `number`, `warn`, `link` (검색 결과의 웹 주소. http·https만 연다). 1~20개). 줄마다 [전화] [문자] [카톡] 버튼이 있다. 사용자가 직접 누르는 것이라 승인 카드를 거치지 않는다: [전화]는 번호를 넣은 다이얼 화면만 연다 (잘못 눌러도 걸리지 않게), [문자]는 문자 앱의 쓰기 화면, [카톡]은 카카오톡이 깔려 있으면 앱만 연다 (번호로 채팅방을 여는 길이 없다) |
+| `ListCard` | `contacts_find`, `calls_recent`, `sms_read`, `notifications_read`, `search` (앱이 만든다) | `kind` (`contacts`, `calls`, `messages`, `notes`, `search`), `title`, `items[]` (`time`, `title`, `sub`, `number`, `warn`, `link` (검색 결과의 웹 주소. http·https만 연다). 1~20개). 줄마다 [전화] [문자] [카톡] 버튼이 있다. 사용자가 직접 누르는 것이라 승인 카드를 거치지 않는다: [전화]는 번호를 넣은 다이얼 화면만 연다 (잘못 눌러도 걸리지 않게), [문자]는 문자 앱의 쓰기 화면, [카톡]은 카카오톡이 깔려 있으면 앱만 연다 (번호로 채팅방을 여는 길이 없다) |
 | `HealthCard` | `health_read` (앱이 만든다) | `title`, `note` (선택), `days[]` (1~7개: `day`, `steps` (없으면 -1), `sleep` (`start`, `end`, `minutes`, `deep`, `rem`, `light`, `awake`. 없으면 null), `heart` (`avg`, `min`, `max`. 없으면 null), `workouts[]` (`name`, `minutes`)). 수면·걸음·심박 타일, 수면 단계 막대, 여러 날이면 날마다 막대. "삼성 헬스에서 보기"는 삼성 헬스 앱을 연다 |
 | `DetailCard` | `alarm_set`, `timer_set`, `location_now`, `directions`, `taxi_open`, `weather`, `date_calc`, `mac`, 사진 질문 (앱이 만든다) | `kind` (`alarm`, `timer`, `location`, `photo`, `route`, `weather`, `date`, `taxi`, `mac`), `by` (길찾기 수단: `public`, `car`, `walk`), `photo` (사진 파일), `confidence`, `title`, `value` (크게 보일 값), `lines[]` (4줄까지), `endsAt` (타이머가 끝나는 시각, epoch ms. 남은 시간이 1초마다 줄어든다), `lat`·`lon` (위치의 지도 버튼). 알람·타이머는 "시계에서 보기", 위치는 "지도에서 보기", 택시는 "카카오 T 열기" |
 | `TranslateCard` | `translate`, 사진 번역 (앱이 만든다) | `from`, `to` (언어 코드. 사진이면 `from`은 `photo`), `lines[]` (`o` 원문, `t` 번역. 20줄까지), `photo` (선택). 번역은 그 나라 말 목소리로 읽고 [번역 복사]가 있다 |
@@ -75,11 +75,12 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 | `calendar_update` | 1 | `id` (이 대화에서 `calendar_read`·`calendar_add`가 보여 준 일정만), `title`, `start`, `end`, `place` (바꿀 것만, 나머지는 빈 문자열. 시작만 바꾸면 길이를 유지) | 바꾼 일정을 `ScheduleCard`(note에 바꾸기 전)로 보여 주고 되돌리기. 반복 일정은 고치지 않는다 |
 | `calendar_delete` | 1 | `id` (같은 조건) | 지운 일정을 `ScheduleCard`로 보여 주고 되돌리기(같은 내용으로 다시 넣는다. 알림·참석자는 돌아오지 않는다). 반복 일정은 지우지 않는다 |
 | `calendar_left` | 0 | 없음 | 오늘 남은 일정 카드(앱이 만듦)와 `summary` (개수, 다음 일정까지 남은 시간은 앱이 계산) |
-| `remember` | 1 | `fact` (1~100자) | 휴대폰에 저장하고 되돌리기 알림. 남이 쓴 글(`Tool.outside`: 문자, 검색 결과, 일정)을 읽은 차례에는 승인 카드를 민 뒤에만. 기억은 50개까지, 시스템 프롬프트 뒤에 붙는다 |
+| `remember` | 1 | `fact` (1~100자) | 휴대폰에 저장하고 되돌리기 알림. 남이 쓴 글(`Tool.outside`: 문자, 알림, 검색 결과, 일정)을 읽은 차례에는 승인 카드를 민 뒤에만. 기억은 50개까지, 시스템 프롬프트 뒤에 붙는다 |
 | `forget` | 1 | `fact` (기억 목록의 문장 그대로) | 지우고 되돌리기 알림 |
 | `contacts_find` | 0 | `name` (1~30자) | `ListCard`(연락처)를 보여 주고 `contacts[]` (`name`, `numbers[]`). 10명까지 |
 | `calls_recent` | 0 | `limit` (선택, 1~20) | `ListCard`를 보여 주고 `calls[]` (`name`, `number`, `kind`: 받음·건 전화·부재중·거절, `at`, `seconds`) |
 | `sms_read` | 0 | `number` (선택), `limit` (선택, 1~20) | `ListCard`를 보여 주고 `messages[]` (`from`, `number`, `at`, `body`). 인증번호로 보이면 숫자를 가린다(P5). 바깥 글이라는 `note`가 붙는다 |
+| `notifications_read` | 0 | `app` (선택, 앱 이름. 앱이 "카톡"을 카카오톡으로 맞춘다) | 지금 떠 있는 알림을 최근 것부터 15개까지 `ListCard`(notes)로 보여 주고 `notifications[]` (`app`, `title`, `at`, `text` 150자까지)와 `count`. 음악처럼 계속 떠 있는 것과 우리 앱의 알림은 뺀다. 인증번호로 보이면 숫자를 가린다(P5). 바깥 글이라는 `note`가 붙는다. 사용자가 휴대폰 설정에서 알림 접근을 켜야 하고, 꺼져 있으면 [알림 접근 켜기] 줄을 띄운다. 읽기만 한다: 알림을 지우거나 답장하지 않는다 |
 | `sms_send` | 2 | `number` (전화번호 꼴), `text` (1~500자) | 승인 카드를 민 뒤에만 보낸다. 조각마다 통신사에 넘어간 결과를 30초까지 기다려 실패면 "실행하지 못했다" (안 오면 보낸 것으로 본다) |
 | `health_read` | 0 | `day` (마지막 날, 오늘이나 그 전), `from` (선택, 첫날. 7일 안. 이번 주면 월요일) | `HealthCard`를 보여 주고 `summary` (날마다 수면 시간·단계, 걸음, 심박, 운동과 여러 날의 합계·평균을 앱이 계산한 글). 기록이 시작되기 전의 빈 날은 빼고 카드의 `note`에 적는다. 수면은 깬 날짜에 붙는다 |
 | `alarm_set` | 1 | `time` (24시간 HH:MM), `label` (선택), `repeat` (선택, 반복할 요일 월~일. 한 번이면 빈 배열) | 시계 앱에 맞추고 `DetailCard`. 되돌리기는 없다 (삼성 시계는 DISMISS_ALARM에 알람 목록만 연다). 끄기는 카드의 "시계에서 보기"로 사용자가. 다음에 울릴 때와 남은 시간은 앱이 계산한다. 한 번 울리는 알람은 날짜를 고를 수 없다 |

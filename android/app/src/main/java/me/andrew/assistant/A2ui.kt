@@ -110,12 +110,12 @@ data class Schedule(val title: String, val items: List<Slot>, val note: String =
 
 /** 통화나 문자 한 줄. [warn]이면 붉게(부재중). [number]를 누르면 휴대폰의 전화·문자 앱이 열린다 (걸거나 보내지는 않는다). */
 data class Line(val time: String, val title: String, val sub: String, val number: String, val warn: Boolean, val link: String = "")
-/** 앱이 만드는 목록 카드 (통화 기록, 문자, 연락처, 검색 결과). [kind]는 "calls", "messages", "contacts", "search". */
+/** 앱이 만드는 목록 카드 (통화 기록, 문자, 알림, 연락처, 검색 결과). [kind]는 "calls", "messages", "notes", "contacts", "search". */
 data class Listing(val kind: String, val title: String, val lines: List<Line>) {
     companion object {
         fun from(props: JSONObject): Pair<Listing?, String?> {
             val kind = props.optString("kind")
-            if (kind !in setOf("calls", "messages", "contacts", "search")) return null to "kind는 calls, messages, contacts, search 가운데 하나입니다"
+            if (kind !in setOf("calls", "messages", "notes", "contacts", "search")) return null to "kind는 calls, messages, notes, contacts, search 가운데 하나입니다"
             val title = props.optString("title")
             if (title.isBlank() || title.length > 40) return null to "title은 1~40자여야 합니다"
             val raw = props.optJSONArray("items") ?: return null to "items가 없습니다"
@@ -389,7 +389,7 @@ private fun ListCard(l: Listing, listen: (() -> Unit)?) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     Column(Modifier.card()) {
-        Hud(mapOf("contacts" to "연락처", "calls" to "통화 기록", "messages" to "문자", "search" to "검색 결과")[l.kind].orEmpty() + " ${l.lines.size}개")
+        Hud(mapOf("contacts" to "연락처", "calls" to "통화 기록", "messages" to "문자", "notes" to "알림", "search" to "검색 결과")[l.kind].orEmpty() + " ${l.lines.size}개")
         Text(l.title, Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         val kakao = remember { context.packageManager.getLaunchIntentForPackage(KAKAO) != null }
         l.lines.forEachIndexed { i, line ->

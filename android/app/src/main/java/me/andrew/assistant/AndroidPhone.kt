@@ -269,6 +269,23 @@ class AndroidPhone(
         }
     }
 
+    override suspend fun notes(): List<Note> {
+        val me = NoteListener.name(context)
+        if (!context.getSystemService(android.app.NotificationManager::class.java).isNotificationListenerAccessGranted(me)) throw Denied()
+        if (NoteListener.live == null) android.service.notification.NotificationListenerService.requestRebind(me)
+        // 방금 켰거나 앱을 새로 깔았으면 휴대폰이 이어 줄 때까지 잠깐 기다린다
+        return kotlinx.coroutines.withTimeout(5_000) {
+            while (NoteListener.live == null) kotlinx.coroutines.delay(100)
+            withContext(Dispatchers.IO) { NoteListener.live?.notes().orEmpty() }
+        }
+    }
+
+    override fun openNoteAccess() = context.startActivity(
+        Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, NoteListener.name(context).flattenToString())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+
     private fun lookup(number: String): String? = runCatching {
         resolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(PhoneLookup.DISPLAY_NAME), null, null, null)
             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }

@@ -205,7 +205,7 @@ fun watchCard(surface: JSONObject): JSONObject? {
             }).ifEmpty { listOf("일정 없음") })
         }
         "ListCard" -> Triple(
-            mapOf("contacts" to "연락처", "calls" to "통화", "messages" to "문자", "search" to "검색", "orders" to "주문")[c.optString("kind")] ?: "목록",
+            mapOf("contacts" to "연락처", "calls" to "통화", "messages" to "문자", "notes" to "알림", "search" to "검색", "orders" to "주문")[c.optString("kind")] ?: "목록",
             "", more(list("items").map { listOf(it.optString("time"), it.optString("title")).filter(String::isNotEmpty).joinToString(" ") }),
         )
         "HealthCard" -> {

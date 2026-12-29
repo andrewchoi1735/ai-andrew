@@ -86,6 +86,16 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
+        <!-- 쌓인 알림 읽기. 휴대폰 설정의 알림 접근에서 직접 켜야 한다 -->
+        <service
+            android:name=".NoteListener"
+            android:exported="true"
+            android:label="AI 앤드류"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <!-- 카메라 앱이 찍은 사진을 앱의 캐시에 쓰게 한다 -->
         <provider
             android:name="androidx.core.content.FileProvider"

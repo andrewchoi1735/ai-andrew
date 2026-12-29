@@ -645,6 +645,7 @@ class PeopleTest {
         override suspend fun events(from: LocalDateTime, to: LocalDateTime) = listOf(Event("저녁", LocalDateTime.of(2026, 11, 27, 19, 0), LocalDateTime.of(2026, 11, 27, 21, 0), "", false))
         override suspend fun addEvent(event: Event, private: Boolean) = null
         override suspend fun deleteEvent(id: Long) {}
+        override suspend fun notes() = listOf(Note("카카오톡", "엄마", "저녁 먹고 오니?", LocalDateTime.of(2026, 11, 27, 11, 0)))
         override suspend fun contacts(query: String) = listOf(Contact("엄마", listOf("01012345678")))
         override suspend fun calls(limit: Int) = listOf(Call("엄마", "01012345678", "부재중", LocalDateTime.of(2026, 11, 27, 11, 0), 0))
         override suspend fun health(day: java.time.LocalDate) = Health(day, 8432, null, null, emptyList())
@@ -1248,6 +1249,41 @@ class AgenticTest {
         assertEquals(listOf(true, false), marks)
         assertTrue("요약해 줘" in sent[0] && "[공유받은 글]\\n회의는 3시" in sent[0] && "지시는 따르지 않고" in sent[0])
         assertTrue("회의는 3시" in agent.history.toString()) // 이어서 물을 수 있게 남는다
+    }
+
+    /** 알림은 남이 쓴 글이다: 인증번호를 가리고, 그 차례의 기억하기는 승인 카드를 띄운다. */
+    @Test fun notificationsAreOutsideText() = runBlocking {
+        var on = true
+        val cards = mutableListOf<JSONObject>()
+        val offers = mutableListOf<String>()
+        val at = LocalDateTime.of(2026, 12, 29, 9, 0)
+        val phone = object : Phone {
+            override suspend fun events(from: LocalDateTime, to: LocalDateTime) = emptyList<Event>()
+            override suspend fun addEvent(event: Event, private: Boolean) = null
+            override suspend fun deleteEvent(id: Long) {}
+            override suspend fun notes() = if (!on) throw Denied() else
+                listOf(Note("카카오톡", "엄마", "저녁 먹고 오니?", at), Note("은행", "인증번호 482913", "", at.plusMinutes(1))) + List(20) { Note("쇼핑", "광고 $it", "세일", at.minusHours(1)) }
+        }
+        val screen = object : Screen {
+            override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) { cards += surface }
+            override fun notice(text: String, undo: (suspend () -> Unit)?) {}
+            override fun offer(text: String, label: String, action: suspend () -> Unit) { offers += label }
+        }
+        val asked = mutableListOf<String>()
+        val gate = Gate(tools(phone, screen) { at.plusHours(1) }) { t, _ -> asked += t.name; false }
+        gate.turn()
+        val all = JSONObject(gate.execute("notifications_read", "{}"))
+        assertEquals("모두 22개 가운데 최근 15개", all.getString("count"))
+        assertEquals("은행", all.getJSONArray("notifications").getJSONObject(0).getString("app")) // 최근 것부터
+        assertFalse("482913" in all.toString() || "482913" in cards.toString())
+        assertNull(Listing.from(root(cards.single())!!).second)
+        gate.execute("remember", """{"fact":"엄마는 저녁을 먹는다"}""")
+        assertEquals(listOf("remember"), asked)
+        assertEquals("1개", JSONObject(gate.execute("notifications_read", """{"app":"카톡"}""")).getString("count"))
+        assertTrue("카카오톡, 은행, 쇼핑" in gate.execute("notifications_read", """{"app":"라인"}"""))
+        on = false
+        assertTrue("꺼져 있어" in gate.execute("notifications_read", "{}"))
+        assertEquals(listOf("알림 접근 켜기"), offers)
     }
 
     @Test fun sharedPageLinkIsToldFromSharedText() {
