@@ -698,9 +698,13 @@ class MainActivity : ComponentActivity() {
         // 마지막 차례의 마지막 카드에 이어서 할 일 (카드 종류로 앱이 정한다). 카드 뒤에 비서의 말이 붙어도 보인다.
         val next = items.drop(items.indexOfLast { it is Item.Said && it.mine } + 1).lastOrNull { it is Item.Card }
             .let { it as? Item.Card }?.takeIf { !working && !it.undone }?.let { nextSteps(it.surface) }.orEmpty()
+        // 마지막 차례가 말 한 번뿐이면(카드도 알림도 없으면) 모델의 기억으로 한 답이다: 네이버에서 확인할 주소
+        val check = items.takeLast(2).takeIf { status == null && it.size == 2 }?.let { (q, a) ->
+            if (q is Item.Said && q.mine && q.photo == null && a is Item.Said && !a.mine) checkUrl(q.text, a.text) else null
+        }
         // 끝까지 따라 내려간다 (다음 할 일 버튼이 있으면 그것까지)
-        LaunchedEffect(items.size, working, growing / 40, next.isNotEmpty()) {
-            val last = items.size + (if (working || next.isNotEmpty()) 1 else 0) - 1
+        LaunchedEffect(items.size, working, growing / 40, next.isNotEmpty() || check != null) {
+            val last = items.size + (if (working || next.isNotEmpty() || check != null) 1 else 0) - 1
             if (last >= 0) list.animateScrollToItem(last)
             if (growing > 0) list.scrollBy(10_000f)
         }
@@ -888,9 +892,10 @@ class MainActivity : ComponentActivity() {
                     }
                     // 값을 붙잡아 쓴다: 답이 바로 끝나면 줄이 사라지기 전에 status가 먼저 비어 앱이 죽었다 (2026-12-28)
                     status?.takeIf { working }?.let { now -> item(key = "status") { Box(Modifier.animateItem()) { Working(doingText(now), steps) } } }
-                    if (next.isNotEmpty()) item(key = "next") {
+                    if (next.isNotEmpty() || check != null) item(key = "next") {
                         Row(Modifier.animateItem().rise().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             next.forEach { (label, prompt) -> Example("$label ›") { send(prompt) } }
+                            check?.let { url -> Example("네이버에서 확인 ›") { open(this@MainActivity, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } }
                         }
                     }
                 }

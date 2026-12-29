@@ -1256,6 +1256,19 @@ fun nudges(events: List<Event>, calls: List<Call>, now: LocalDateTime): List<Nud
     return out.take(2)
 }
 
+/** 질문에서 무엇을 찾는지와 상관없는 말 ("아주 자세하게 알려 줘"). */
+private val asking = Regex("아주|좀|더|다시|길게|길고|자세히|자세하게|쉽게|(알려|설명해|말해|가르쳐)(줘|주세요|줄래)?|줘|주세요|줄래")
+
+/**
+ * 도구 없이 모델의 기억만으로 길게 설명한 답의 [네이버에서 확인] 주소. 이 모델은 상식을 확신한 채 틀린다 (GOAL.md "범용 질문").
+ * 짧은 답(인사), 무엇을 묻는지 말하지 않은 질문("더 자세히 알려 줘"), 붙여 넣은 긴 글이면 null. 사용자가 누를 때만 질문이 나간다.
+ */
+fun checkUrl(question: String, answer: String): String? {
+    val words = question.split(Regex("\\s+")).filter { w -> w.trim('.', '?', '!', ',').let { it.isNotEmpty() && !asking.matches(it) } }.joinToString(" ")
+    if (answer.length < 80 || words.isEmpty() || words.length > 100) return null
+    return "https://m.search.naver.com/search.naver?query=" + java.net.URLEncoder.encode(words, "UTF-8")
+}
+
 /** 답 카드 아래의 "다음 할 일" 버튼 (말, 그 말로 물을 것). 카드 종류로 앱이 정한다. */
 fun nextSteps(surface: JSONObject): List<Pair<String, String>> {
     val c = root(surface) ?: return emptyList()

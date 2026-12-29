@@ -1191,6 +1191,17 @@ class AgenticTest {
         assertTrue(soon[0].steps.isEmpty())
     }
 
+    @Test fun longAnswersFromMemoryCanBeCheckedOnNaver() {
+        val long = "가".repeat(80)
+        fun q(s: String) = checkUrl(s, long)?.let { java.net.URLDecoder.decode(it.substringAfter("query="), "UTF-8") }
+        assertEquals("대한민국 역사를", q("대한민국 역사를 아주 길고 자세하게 알려 줘"))
+        assertEquals("더위 먹으면 왜 어지러워?", q("더위 먹으면 왜 어지러워?")) // "더"로 시작하는 낱말은 남긴다
+        assertEquals("R&D 50% 세액공제", q("R&D 50% 세액공제 설명해줘")) // 주소를 깨는 글자
+        assertNull(q("더 자세히 알려 줘.")) // 무엇을 묻는지 모른다
+        assertNull(q("가".repeat(101))) // 붙여 넣은 긴 글은 내보내지 않는다
+        assertNull(checkUrl("안녕", "안녕하세요!"))
+    }
+
     @Test fun nextStepsFollowTheCardKind() {
         val schedule = surface("ScheduleCard", JSONObject().put("title", "내일").put("items", JSONArray().put(JSONObject().put("title", "점심").put("place", "회사 앞 국숫집"))))
         assertEquals(listOf("회사 앞 국숫집 가는 길 알려 줘", "회사 앞 국숫집 날씨 알려 줘"), nextSteps(schedule).map { it.second })
