@@ -164,20 +164,26 @@ sealed interface Item {
 }
 
 // ponytail: 되돌리기는 저장하지 않는다. 앱을 다시 열면 버튼이 사라지고, 그때는 캘린더 앱에서 지운다.
-private fun Item.json(): JSONObject = when (this) {
+internal fun Item.json(): JSONObject = when (this) {
     is Item.Said -> JSONObject().put("said", text).put("mine", mine).put("photo", photo ?: "")
     is Item.Card -> JSONObject().put("card", surface).put("undone", undone)
-    is Item.Notice -> JSONObject().put("notice", text).put("ok", ok)
+    is Item.Notice -> JSONObject().put("notice", text).put("ok", ok).put("label", label ?: "")
     // 승인 카드는 결과 한 줄로만 남긴다. 다시 열었을 때 밀 수 있는 카드가 살아나지 않게.
     is Item.Steps -> JSONObject().put("steps", JSONArray(steps))
     is Item.Ask -> JSONObject().put("notice", "${approval.action}: ${approval.who} · ${result ?: "답하지 않음"}").put("ok", true)
 }
 
-private fun item(id: Int, o: JSONObject): Item = when {
+/** 사용자가 할 일 버튼은 다시 연 대화에서도 살아 있어야 한다. 줄의 글이 그 버튼을 누르라고 해서다. */
+private fun chore(label: String): (suspend () -> Unit)? = when (label) {
+    NOTE_ACCESS -> ({ Assistant.phone.openNoteAccess() })
+    else -> null
+}
+
+internal fun item(id: Int, o: JSONObject): Item = when {
     o.has("said") -> Item.Said(id, o.optBoolean("mine"), o.getString("said"), o.optString("photo").takeIf { it.isNotEmpty() && File(it).exists() })
     o.has("steps") -> o.getJSONArray("steps").let { a -> Item.Steps(id, (0 until a.length()).map { a.getString(it) }) }
     o.has("card") -> Item.Card(id, o.getJSONObject("card"), undone = o.optBoolean("undone"))
-    else -> Item.Notice(id, o.optString("notice"), ok = o.optBoolean("ok"))
+    else -> o.optString("label").let { Item.Notice(id, o.optString("notice"), chore(it), o.optBoolean("ok"), it.ifEmpty { null }) }
 }
 
 /** 기다리는 동안 보여 줄 말. 빈 문자열은 모델을 기다리는 중. */

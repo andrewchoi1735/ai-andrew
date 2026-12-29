@@ -1251,6 +1251,15 @@ class AgenticTest {
         assertTrue("회의는 3시" in agent.history.toString()) // 이어서 물을 수 있게 남는다
     }
 
+    /** "[알림 접근 켜기]를 눌러 주세요"라는 글이 남는 대화를 다시 열어도 그 버튼이 있다. 되돌리기는 살아나지 않는다. */
+    @Test fun choreButtonsSurviveReopening() {
+        val chore = item(1, Item.Notice(0, "켜면 읽어 드려요", {}, ok = true, label = NOTE_ACCESS).json()) as Item.Notice
+        assertEquals(NOTE_ACCESS, chore.label)
+        assertTrue(chore.undo != null)
+        val undo = item(1, Item.Notice(0, "기억했어요", {}, ok = true).json()) as Item.Notice
+        assertTrue(undo.undo == null && undo.label == null)
+    }
+
     /** 알림은 남이 쓴 글이다: 인증번호를 가리고, 그 차례의 기억하기는 승인 카드를 띄운다. */
     @Test fun notificationsAreOutsideText() = runBlocking {
         var on = true

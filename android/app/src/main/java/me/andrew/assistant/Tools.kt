@@ -229,6 +229,9 @@ private val otpWords = Regex("인증|확인\\s*번호|승인\\s*번호|비밀번
 /** 인증번호로 보이는 문자는 숫자를 가린다 ("123-456"처럼 끊어 쓴 것도). 모델에 넘기기 전에 (P5). */
 fun masked(body: String): String = if (otpWords.containsMatchIn(body)) body.replace(Regex("\\d{3,4}[ \\-–]\\d{3,4}|\\d{4,8}"), "●●●●") else body
 
+/** 알림 접근 화면을 여는 버튼. 저장한 대화를 다시 열 때도 이 이름으로 할 일을 찾는다. */
+const val NOTE_ACCESS = "알림 접근 켜기"
+
 /** 사용자가 말한 앱 이름이 이 앱인지: "카톡"은 카카오톡, "인스타"는 Instagram. */
 fun sameApp(label: String, asked: String): Boolean {
     fun plain(s: String) = s.lowercase().filterNot { it.isWhitespace() }
@@ -780,7 +783,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
         validate = { input -> if (input.optString("app").length > 30) "app은 30자까지입니다" else null },
         run = { input ->
             val all = try { phone.notes() } catch (_: Denied) {
-                screen.offer("알림 접근을 켜면 쌓인 알림을 읽어 드려요", "알림 접근 켜기") { phone.openNoteAccess() }
+                screen.offer("알림 접근을 켜면 쌓인 알림을 읽어 드려요", NOTE_ACCESS) { phone.openNoteAccess() }
                 return@Tool "알림 접근이 꺼져 있어 읽지 못했습니다. 화면의 [알림 접근 켜기]를 누르라고 해요체 한 문장으로 말하세요."
             }
             val app = input.optString("app").trim()
