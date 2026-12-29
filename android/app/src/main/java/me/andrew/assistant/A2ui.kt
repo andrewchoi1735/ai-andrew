@@ -426,7 +426,7 @@ private const val KAKAO = "com.kakao.talk"
 // 휴대폰의 삼성 날씨 앱. 다른 앱에 날씨 데이터를 열어 주지 않아서, 카드의 숫자는 Open-Meteo로 만들고 자세한 건 이 앱을 연다.
 private const val SAMSUNG_WEATHER = "com.sec.android.daemonapp"
 
-fun open(context: Context, intent: Intent) {
+private fun open(context: Context, intent: Intent) {
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {

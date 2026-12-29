@@ -1259,14 +1259,21 @@ fun nudges(events: List<Event>, calls: List<Call>, now: LocalDateTime): List<Nud
 /** 질문에서 무엇을 찾는지와 상관없는 말 ("아주 자세하게 알려 줘"). */
 private val asking = Regex("아주|좀|더|다시|길게|길고|자세히|자세하게|쉽게|(알려|설명해|말해|가르쳐)(줘|주세요|줄래)?|줘|주세요|줄래")
 
+/** 사실을 묻는 말. 이 모델은 짧게 답할 때도 자주 틀린다 ("1443년에 반포됐어요"). */
+private val factual = Regex("누구|누가|언제|몇|얼마|어디|뭐|뭔|무엇|무슨|왜|가장|최초")
+/** 비서나 사용자 자신을 묻는 말 ("너는 누구야?"). 네이버에 답이 없다. */
+private val personal = Regex("(너|넌|네|니|나|난|내|제|저|우리)(는|가|를|의|한테)?")
+
 /**
- * 도구 없이 모델의 기억만으로 길게 설명한 답의 [네이버에서 확인] 주소. 이 모델은 상식을 확신한 채 틀린다 (GOAL.md "범용 질문").
- * 짧은 답(인사), 무엇을 묻는지 말하지 않은 질문("더 자세히 알려 줘"), 붙여 넣은 긴 글이면 null. 사용자가 누를 때만 질문이 나간다.
+ * 도구 없이 모델의 기억만으로 한 답의 [네이버에서 확인] 주소. 이 모델은 상식을 확신한 채 틀린다 (GOAL.md "범용 질문").
+ * 길게 설명했거나(80자) 사실을 물었을 때만. 무엇을 묻는지 말하지 않은 질문("더 자세히 알려 줘"), 붙여 넣은 긴 글이면 null. 사용자가 누를 때만 질문이 나간다.
  */
 fun checkUrl(question: String, answer: String): String? {
-    val words = question.split(Regex("\\s+")).filter { w -> w.trim('.', '?', '!', ',').let { it.isNotEmpty() && !asking.matches(it) } }.joinToString(" ")
-    if (answer.length < 80 || words.isEmpty() || words.length > 100) return null
-    return "https://m.search.naver.com/search.naver?query=" + java.net.URLEncoder.encode(words, "UTF-8")
+    val words = question.split(Regex("\\s+")).filter { w -> w.trim('.', '?', '!', ',').let { it.isNotEmpty() && !asking.matches(it) } }
+    val fact = words.joinToString("").length > 5 && factual.containsMatchIn(question) && words.none { personal.matches(it.trim('.', '?', '!', ',')) }
+    if (answer.length < 80 && !fact) return null
+    val query = words.joinToString(" ").takeIf { it.length in 1..100 } ?: return null
+    return "https://m.search.naver.com/search.naver?query=" + java.net.URLEncoder.encode(query, "UTF-8")
 }
 
 /** 답 카드 아래의 "다음 할 일" 버튼 (말, 그 말로 물을 것). 카드 종류로 앱이 정한다. */

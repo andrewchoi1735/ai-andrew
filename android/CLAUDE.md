@@ -38,6 +38,7 @@ app/src/main/java/me/andrew/assistant/
   Watch.kt         워치의 말 받기(WatchListener, /ask → /doing·/answer)와 카드를 워치용 세 칸으로 줄이기(watchCard), 쓱 보기 글 넣기(/glance, sendGlance)
   Background.kt    앱 밖에서 도는 것: 아침 브리핑(Morning, MorningReceiver)과 홈 화면 위젯(Widget). 모델을 부르지 않는다
   Motion.kt        움직임: 떠오르기(rise), 누름(press), 타자(Typewriter), 훑는 빛, 점, 이퀄라이저, 자라기(grow). Compose 기본 애니메이션만
+  Web.kt           앱 안의 웹 화면: 사용자가 연 페이지 보여 주기, [읽고 다시 답하기]
   MainActivity.kt  대화 화면
 (network.xml은 빌드가 서버 목록으로 만든다. 평문 HTTP를 그 맥들에만 허용)
 app/src/main/res/drawable/ic_launcher_*.xml   앱 아이콘(마스코트의 기본 얼굴, `Pet.kt`와 같은 120칸 좌표를 줄여 그린다. README의 `docs/mascot.svg`도 같은 그림). mipmap-anydpi의 적응형 아이콘이 앞면·바탕·테마용(monochrome)을 묶는다. ic_spark는 알림 아이콘
@@ -98,7 +99,7 @@ wear/src/main/java/me/andrew/assistant/wear/
 - 알아서 챙기는 느낌(GOAL.md, 모두 모델 없이 앱 코드): 하는 일이 바뀌면 앞의 일을 `doneText()`로 한 일("캘린더 봤어요")로 바꿔 기다리는 줄 위에 체크로 쌓고, 두 단계 이상이면 그 차례의 맨 앞에 `Item.Steps`("2단계로 찾았어요 ›", 누르면 펼침)를 남긴다. 첫 화면의 먼저 챙겨 주기는 `nudges()`(일정·통화 → 두 줄까지, 버튼 `Step`: ask·alarm·dial·sms)가 만든다. 첫 화면에서는 권한을 묻지 않는다: 통화 기록은 이미 허용했을 때만 읽는다. alarm은 게이트로 `alarm_set`을 바로 부르고, dial·sms는 다이얼·문자 쓰기 화면만 연다. 답 카드 아래 버튼은 `nextSteps()`가 카드 종류로 정하고 누르면 그 말로 묻는다 (마지막 차례의 마지막 카드, 그 뒤에 비서의 말이 붙어도). 같은 도구를 두 번 부르면 두 단계로 센다 (서울 날씨, 부산 날씨). 규칙을 바꾸면 `AgenticTest`를 고친다.
 - 대화 목록과 설정(2026-12-18): 윗줄의 목록 버튼은 지난 대화만 보이는 `Chats`를 열고, 맨 위의 "설정 ›" 줄이 `Settings`를 연다 (뒤로 가기: 설정 → 목록 → 대화). 설정은 처음 쓰는 사람도 알아보게 묶음(알림, 읽어 주기, 기억, 홈 화면)마다 흰 카드(`Group`) 하나, 줄(`Setting`)마다 제목·한 줄 설명·오른쪽 조작(스위치 `Toggle`, 값, `Arrow`). 받는 시각, 목소리 고르기, 기억 목록은 켜거나 눌렀을 때만 펼친다. 설명은 한 줄로 짧게, "맥"·"엔진" 같은 말은 쓰지 않는다 (읽어 주는 프로그램 이름은 `engineName()`으로 "삼성", "구글"). 한국어 설명은 `.phrase`(`LineBreak.WordBreak.Phrase`와 언어 `ko-KR`)로 낱말 중간에서 줄을 바꾸지 않는다. Phrase는 글의 언어가 한국어일 때만 먹어 언어를 같이 정한다 (영어로 둔 에뮬레이터에서 "있어\n요"로 끊겼다). 두 줄 넘게 늘어날 수 있는 한국어 글(대화의 말풍선과 비서의 말도)에는 붙인다. 설정 줄을 더하면 맞는 묶음에 넣고 `Line()`으로 나눈다.
 - 하루 정리(`Evening`, Background.kt): 차례가 끝날 때마다 거친 단계를 `Evening.log`로 `settings`에 오늘 날짜와 함께 쌓고(날짜가 바뀌면 비운다), 정한 시각(켜면 21:30)에 `recap()`이 묶어 알린다. 검색어는 잠금 화면에 보이지 않게 "검색했어요"로 바꾸고(`recapLabel`), 한 일이 없는 날은 보내지 않는다. 아침 브리핑과 같은 `daily()` 예약, 같은 설정 화면(`Daily`). 맥 없이 돈다.
-- 네이버에서 확인: 마지막 차례가 비서의 말 한 번뿐이고(카드도 알림도 없이) 길면 아래에 버튼을 붙인다 (`checkUrl`). 누를 때만 질문이 네이버로 나간다. 규칙을 바꾸면 `longAnswersFromMemoryCanBeCheckedOnNaver`를 고친다.
+- 네이버에서 확인: 마지막 차례가 비서의 말 한 번뿐이고(카드도 알림도 없이) 길거나 사실을 물었으면 아래에 버튼을 붙인다 (`checkUrl`). 누르면 앱 안의 웹 화면(`Web`)이 열리고 [읽고 다시 답하기]를 누를 때만 그 페이지의 글(`pageText`)로 `Agent.send(page = …)`를 부른다. 페이지 차례에는 도구를 돌리지 않는다 (`pageIsReadOnceWithoutToolsAndLeavesHistory`). 앱이나 모델이 페이지를 열거나 누르는 코드, `addJavascriptInterface`를 넣지 않는다.
 - 보이는 기억: 차례가 끝나면 `usedFacts()`가 기억 문장과 그 차례에 보인 글(비서의 말, 카드) 사이에 공백을 뺀 네 글자 넘는 같은 조각이 있고 사용자의 말에는 없으면 "기억을 썼어요: …" 한 줄을 붙인다. 모델 프롬프트는 바꾸지 않는다. 같은 낱말이 다른 도구에서 와도 기억으로 볼 수 있다 (`RecapTest`).
 - 알려 주기(`watch`): `Watches`(Background.kt)가 `settings`의 JSON에 두고 시각마다 `MorningReceiver`를 깨운다(`CHECK`, 5분 창). 휴대폰을 다시 켜면 남은 것을 다시 예약한다. 확인과 알림 글은 맥 없이 `watchText()`가 만든다 (걸음이 목표를 채웠으면 알리지 않는다). 앱 밖이라 `quietPhone`만 쓴다. 규칙을 바꾸면 `WatchTest`를 고친다.
 - 날씨의 오늘 비 확률은 시간별 예보로 지금부터 남은 시간만 센다 (`restOfDay`, 하루 값은 지나간 아침 비까지 세어 오후에 "비 100%"로 보였다). 카드는 "이따 비 10%".

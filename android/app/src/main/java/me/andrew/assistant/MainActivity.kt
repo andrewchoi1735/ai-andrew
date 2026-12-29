@@ -134,7 +134,7 @@ private val Paper = Color(0xFFF7F8F5)
 /** 한국어도 낱말 중간에서 줄을 바꾸지 않게: "알려 드\n려요", "국\n숫집"처럼 끊겼다. Phrase는 글의 언어가 한국어일 때만 먹어서(휴대폰 언어가 영어면 그대로 끊긴다) 언어를 같이 정한다. */
 private val androidx.compose.ui.text.TextStyle.phrase get() = copy(lineBreak = Phrase, localeList = androidx.compose.ui.text.intl.LocaleList("ko-KR"))
 private val Phrase = androidx.compose.ui.text.style.LineBreak(androidx.compose.ui.text.style.LineBreak.Strategy.HighQuality, androidx.compose.ui.text.style.LineBreak.Strictness.Normal, androidx.compose.ui.text.style.LineBreak.WordBreak.Phrase)
-private val Mint = Color(0xFF1F7F5C) // 글자와 버튼. 흰 글자와 대비 4.9:1
+internal val Mint = Color(0xFF1F7F5C) // 글자와 버튼. 흰 글자와 대비 4.9:1
 private val MintSoft = Color(0xFFE3F5EC)
 private val Bright = lightColorScheme(
     primary = Mint, onPrimary = Color.White,
@@ -199,6 +199,7 @@ private fun doingTool(tool: String) = when (tool) {
     "location_now" -> "위치 찾는 중"
     "taxi_open" -> "카카오 T 여는 중"
     "photo" -> "사진 보는 중"
+    "page" -> "페이지 읽는 중"
     "calendar_update" -> "일정 고치는 중"
     "calendar_delete" -> "일정 지우는 중"
     "directions" -> "길 찾는 중"
@@ -485,6 +486,8 @@ class MainActivity : ComponentActivity() {
         var browsing by remember { mutableStateOf(false) }
         /** 대화 목록에서 연 설정 화면. */
         var setting by remember { mutableStateOf(false) }
+        /** 앱 안에서 연 웹 페이지 (확인하는 질문, 주소). */
+        var page by remember { mutableStateOf<Pair<String, String>?>(null) }
         /** 사용 예시 화면(이렇게 써 보세요)을 보는 중. */
         var guiding by remember { mutableStateOf(false) }
         var today by remember { mutableStateOf<JSONObject?>(null) }
@@ -554,7 +557,8 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = browsing) { browsing = false }
         BackHandler(enabled = browsing && setting) { setting = false }
 
-        fun send(said: String) {
+        /** [read]는 사용자가 연 페이지의 글. 있으면 그 글로만 답한다. */
+        fun send(said: String, read: String? = null) {
             val picture = photo
             if ((said.isBlank() && picture == null) || status != null) return
             // 열쇠를 아직 넣지 않았으면 맥에 보내 봐야 401이다. 휴대폰에서 바로 하는 말은 그대로 한다.
@@ -569,6 +573,7 @@ class MainActivity : ComponentActivity() {
             status = ""
             steps = emptyList()
             browsing = false
+            page = null
             readForeign = false
             tts?.stop()
             // 모델이 쓰는 중인 말 (스트리밍). 받는 대로 같은 줄을 바꿔 그리고, 다 받으면 say가 마무리한다.
@@ -581,7 +586,7 @@ class MainActivity : ComponentActivity() {
                 if (!growing) live = -1
             }
             // 맥에 닿지 않아도 휴대폰에서 바로 할 수 있는 말 (타이머, 알람, 오늘 일정). 실행은 같은 게이트로.
-            val local = if (picture == null) offline(text, java.time.LocalTime.now()) else null
+            val local = if (picture == null && read == null) offline(text, java.time.LocalTime.now()) else null
             val mark = items.size
             val chat = file
             suspend fun here(l: Pair<String, JSONObject>) {
@@ -620,6 +625,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         },
+                        page = read,
                         image = picture?.let { android.util.Base64.encodeToString(withContext(Dispatchers.IO) { it.readBytes() }, android.util.Base64.NO_WRAP) },
                     ) }
                     // 기록이 차면 앞부분을 요약으로 바꾸고, 기억이 바뀌었으면 새 기억으로, 다음 질문 전에 맥의 캐시를 채워 둔다 (답을 읽는 동안)
@@ -700,7 +706,8 @@ class MainActivity : ComponentActivity() {
             .let { it as? Item.Card }?.takeIf { !working && !it.undone }?.let { nextSteps(it.surface) }.orEmpty()
         // 마지막 차례가 말 한 번뿐이면(카드도 알림도 없으면) 모델의 기억으로 한 답이다: 네이버에서 확인할 주소
         val check = items.takeLast(2).takeIf { status == null && it.size == 2 }?.let { (q, a) ->
-            if (q is Item.Said && q.mine && q.photo == null && a is Item.Said && !a.mine) checkUrl(q.text, a.text) else null
+            if (q !is Item.Said || !q.mine || q.photo != null || a !is Item.Said || a.mine) return@let null
+            q.text.removePrefix(PAGE_ASK).let { ask -> checkUrl(ask, a.text)?.let { ask to it } }
         }
         // 끝까지 따라 내려간다 (다음 할 일 버튼이 있으면 그것까지)
         LaunchedEffect(items.size, working, growing / 40, next.isNotEmpty() || check != null) {
@@ -764,14 +771,17 @@ class MainActivity : ComponentActivity() {
                     prefs.edit().putBoolean("voice", voice).apply()
                     if (!voice) tts?.stop()
                 },
-                onList = { if (status == null) { guiding = false; setting = false; browsing = !browsing } },
-                onNew = { if (status == null) { guiding = false; open(null) } },
+                onList = { if (status == null) { guiding = false; page = null; setting = false; browsing = !browsing } },
+                onNew = { if (status == null) { guiding = false; page = null; open(null) } },
             )
             // 기다리는 동안 윗줄 아래를 빛이 훑는다
             if (status != null) ScanLine() else Spacer(Modifier.height(2.dp))
             if (online == false && !browsing) Offline { online = null; checks++ }
             BackHandler(guiding) { guiding = false }
-            if (guiding) {
+            val web = page
+            if (web != null) {
+                Web(web.second, Modifier.weight(1f), onBack = { page = null }, read = { send(PAGE_ASK + web.first, it) })
+            } else if (guiding) {
                 Guide(Modifier.weight(1f), onBack = { guiding = false }, ask = { guiding = false; send(it) }, shoot = { prompt -> guiding = false; autoAsk = prompt; shoot() })
             } else if (browsing && setting) {
                 Settings(Modifier.weight(1f), memory, onBack = { setting = false }, notices = {
@@ -895,12 +905,13 @@ class MainActivity : ComponentActivity() {
                     if (next.isNotEmpty() || check != null) item(key = "next") {
                         Row(Modifier.animateItem().rise().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             next.forEach { (label, prompt) -> Example("$label ›") { send(prompt) } }
-                            check?.let { url -> Example("네이버에서 확인 ›") { open(this@MainActivity, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } }
+                            check?.let { Example("네이버에서 확인 ›") { page = it } }
                         }
                     }
                 }
             }
-            InputBar(
+            // 웹 화면에서는 입력창 자리에 [읽고 다시 답하기]가 있다
+            if (web == null) InputBar(
                 value = input,
                 onValue = { input = it },
                 busy = status != null,
