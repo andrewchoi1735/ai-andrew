@@ -18,6 +18,10 @@ watch ──Bluetooth──▶ phone ──Tailscale──▶ Mac
 - Phone (`android/app`): chat screen, agent loop, approval gate, tools, cards
 - Mac (`mac/`): `llama-server` :8080 (the model, OpenAI-compatible API), `control.py` :8081 (Mac control, five commands)
 
+<img src="docs/screens/demo.gif" width="300" alt="Adding an event, reading a message, sliding to reply, checking screen time">
+
+Adding an event → reading a message → sliding to reply → screen time. Recorded on the emulator with the real model; thinking time is sped up 4× and idle moments are cut. The events, messenger and usage times are made up.
+
 <p>
 <img src="docs/screens/home.png" width="250" alt="Home">
 <img src="docs/screens/agentic.png" width="250" alt="Steps taken and next steps">

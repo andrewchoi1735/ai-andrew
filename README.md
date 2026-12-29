@@ -17,6 +17,10 @@
 - 휴대폰 (`android/app`): 대화 화면, 에이전트 루프, 승인 게이트, 도구, 카드
 - 맥 (`mac/`): `llama-server` :8080 (모델, OpenAI 호환 API), `control.py` :8081 (맥 조종, 명령 다섯 개)
 
+<img src="docs/screens/demo.gif" width="300" alt="일정을 넣고, 온 메시지를 읽고, 밀어서 답장하고, 사용 시간을 보는 모습">
+
+일정 넣기 → 온 메시지 읽기 → 밀어서 답장 → 앱 사용 시간. 에뮬레이터에서 실제 모델로 찍었다. 생각하는 시간은 4배 빠르게 돌리고 멈춘 부분은 잘랐다. 일정, 메신저, 사용 시간은 지어낸 것이다.
+
 <p>
 <img src="docs/screens/home.png" width="250" alt="첫 화면">
 <img src="docs/screens/agentic.png" width="250" alt="거친 단계와 다음 할 일">
