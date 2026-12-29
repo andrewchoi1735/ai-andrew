@@ -32,8 +32,8 @@ class Gate(
     /** 이번 차례에 바깥 글을 읽었는지. 속은 모델이 바로 할 수 있는 일을 줄인다 (P5). */
     @Volatile private var outside = false
 
-    /** 새 차례 (사용자가 말할 때마다). */
-    fun turn() { outside = false }
+    /** 새 차례 (사용자가 말할 때마다). [outside]면 사용자가 남이 쓴 글을 함께 보냈다 (공유). */
+    fun turn(outside: Boolean = false) { this.outside = outside }
 
     suspend fun execute(name: String, arguments: String): String {
         val tool = tools[name] ?: return "없는 도구입니다: $name"

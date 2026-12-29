@@ -1259,6 +1259,15 @@ fun nudges(events: List<Event>, calls: List<Call>, now: LocalDateTime): List<Nud
 /** 질문에서 무엇을 찾는지와 상관없는 말 ("아주 자세하게 알려 줘"). */
 private val asking = Regex("아주|좀|더|다시|길게|길고|자세히|자세하게|쉽게|(알려|설명해|말해|가르쳐)(줘|주세요|줄래)?|줘|주세요|줄래")
 
+/** 공유받은 글의 길이. 넘으면 앞부분만 (번역 도구가 받는 길이의 세 배, 맥이 읽는 데 20초쯤). */
+const val SHARED_MAX = 3_000
+
+/** 공유받은 것이 웹 페이지 하나(제목과 링크)면 그 https 주소, 글이면 null. 브라우저와 뉴스 앱은 "제목 링크"로 보낸다. */
+fun sharedLink(text: String): String? {
+    val link = Regex("https?://\\S+").findAll(text).singleOrNull()?.value ?: return null
+    return if (text.replace(link, "").trim().length <= 100) link.replaceFirst("http://", "https://") else null
+}
+
 /** 사실을 묻는 말. 이 모델은 짧게 답할 때도 자주 틀린다 ("1443년에 반포됐어요"). */
 private val factual = Regex("누구|누가|언제|몇|얼마|어디|뭐|뭔|무엇|무슨|왜|가장|최초")
 /** 비서나 사용자 자신을 묻는 말 ("너는 누구야?"). 네이버에 답이 없다. */

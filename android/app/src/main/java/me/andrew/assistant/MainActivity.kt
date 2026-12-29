@@ -424,8 +424,8 @@ class MainActivity : ComponentActivity() {
         }
         Morning.schedule(this) // 앱을 새로 깔았거나 예약이 사라졌을 때를 위해
         Evening.schedule(this)
-        // 위젯의 마이크로 열었으면 바로 듣는다. 화면이 그려진 뒤에.
-        if (intent.getBooleanExtra("listen", false)) window.decorView.post { listen() }
+        // 위젯의 마이크, 옆 버튼, 공유로 열었으면. 화면이 그려진 뒤에.
+        if (savedInstanceState == null) window.decorView.post { arrive(intent) }
     }
 
     override fun onResume() {
@@ -440,10 +440,20 @@ class MainActivity : ComponentActivity() {
     /** 디버그 빌드의 예시 대화를 다시 열라는 요청 수 (onNewIntent). */
     private var demoAsks by mutableIntStateOf(0)
 
+    /** 다른 앱에서 공유받은 것. 대화 화면이 가져가 입력창에 붙인다. */
+    private var given by mutableStateOf<Intent?>(null)
+
+    /** 위젯의 마이크나 옆 버튼(디지털 어시스턴트)이면 바로 듣고, 공유면 받아 둔다. 최근 앱에서 다시 연 것은 예전 부름이라 지나친다. */
+    private fun arrive(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent.getBooleanExtra("listen", false) || intent.action == Intent.ACTION_ASSIST) listen()
+        else if (intent.action == Intent.ACTION_SEND) given = intent
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("listen", false)) listen()
+        arrive(intent)
         if (demoing) demoAsks++
         // 디버그 빌드만: 떠 있는 앱에 말을 보낸다 (adb는 한글을 입력하지 못한다). adb shell am start -n me.andrew.assistant/.Ask --es ask '서울 날씨 알려 줘'
         // adb만 열 수 있는 입구(.Ask, src/debug)로 온 것만 듣는다. 전에는 휴대폰의 다른 앱도 비서에게 말을 시킬 수 있었다.
@@ -486,7 +496,9 @@ class MainActivity : ComponentActivity() {
         var browsing by remember { mutableStateOf(false) }
         /** 대화 목록에서 연 설정 화면. */
         var setting by remember { mutableStateOf(false) }
-        /** 앱 안에서 연 웹 페이지 (확인하는 질문, 주소). */
+        /** 다른 앱에서 공유받은 글. 입력창 위에 보이고 다음 말과 함께 보낸다. */
+        var clip by remember { mutableStateOf<String?>(null) }
+        /** 앱 안에서 연 웹 페이지 (물을 말, 주소). */
         var page by remember { mutableStateOf<Pair<String, String>?>(null) }
         /** 사용 예시 화면(이렇게 써 보세요)을 보는 중. */
         var guiding by remember { mutableStateOf(false) }
@@ -560,16 +572,18 @@ class MainActivity : ComponentActivity() {
         /** [read]는 사용자가 연 페이지의 글. 있으면 그 글로만 답한다. */
         fun send(said: String, read: String? = null) {
             val picture = photo
-            if ((said.isBlank() && picture == null) || status != null) return
+            val shared = clip?.takeIf { picture == null && read == null }
+            if ((said.isBlank() && picture == null && shared == null) || status != null) return
             // 열쇠를 아직 넣지 않았으면 맥에 보내 봐야 401이다. 휴대폰에서 바로 하는 말은 그대로 한다.
             if (Keys.model.isEmpty() && (picture != null || offline(said, java.time.LocalTime.now()) == null)) {
                 add { Item.Notice(it, "모델 열쇠가 없어요. 맥에서 sh android/keys.sh 를 돌린 뒤 다시 보내 주세요.") }
                 return
             }
-            val text = said.ifBlank { "이게 뭐야?" }
+            val text = said.ifBlank { if (shared != null) "이 글 요약해 줘" else "이게 뭐야?" }
             input = ""
             photo = null
-            add { Item.Said(it, mine = true, text = text, photo = picture?.path) }
+            clip = null
+            add { Item.Said(it, mine = true, text = text + if (shared != null) "$SHARED_MARK${shared.replace(Regex("\\s+"), " ").let { if (it.length > 40) it.take(40) + "…" else it }}" else "", photo = picture?.path) }
             status = ""
             steps = emptyList()
             browsing = false
@@ -586,7 +600,7 @@ class MainActivity : ComponentActivity() {
                 if (!growing) live = -1
             }
             // 맥에 닿지 않아도 휴대폰에서 바로 할 수 있는 말 (타이머, 알람, 오늘 일정). 실행은 같은 게이트로.
-            val local = if (picture == null && read == null) offline(text, java.time.LocalTime.now()) else null
+            val local = if (picture == null && read == null && shared == null) offline(text, java.time.LocalTime.now()) else null
             val mark = items.size
             val chat = file
             suspend fun here(l: Pair<String, JSONObject>) {
@@ -626,6 +640,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         page = read,
+                        shared = shared,
                         image = picture?.let { android.util.Base64.encodeToString(withContext(Dispatchers.IO) { it.readBytes() }, android.util.Base64.NO_WRAP) },
                     ) }
                     // 기록이 차면 앞부분을 요약으로 바꾸고, 기억이 바뀌었으면 새 기억으로, 다음 질문 전에 맥의 캐시를 채워 둔다 (답을 읽는 동안)
@@ -640,6 +655,7 @@ class MainActivity : ComponentActivity() {
                     // 보낸 말과 사진을 입력창에 되돌려 두어 그대로 다시 보낼 수 있게
                     if (input.isEmpty()) input = text
                     if (photo == null) photo = picture
+                    if (clip == null) clip = shared
                     add { Item.Notice(it, "맥의 모델에 닿지 못했어요. 보낸 말은 입력창에 다시 넣어 두었어요.") }
                 } finally {
                     done = true
@@ -680,6 +696,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // 다른 앱의 [공유]. 붙이기만 한다: 다른 앱이 비서에게 말을 시키지 못하게 보내기는 사용자가 누른다.
+        LaunchedEffect(given) {
+            val from = given ?: return@LaunchedEffect
+            given = null
+            browsing = false; setting = false; guiding = false; page = null
+            @Suppress("DEPRECATION") // 새 getParcelableExtra(…, Class)와 같은 값
+            val uri = from.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+            val text = from.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+            // 사진은 다른 앱이 내준 것만 연다 (우리 앱의 파일을 가리키는 주소는 버린다)
+            if (uri != null && uri.scheme == "content" && uri.authority?.contains(packageName) == false) { autoAsk = null; clip = null; got(uri) }
+            else if (text.isNotEmpty()) sharedLink(text)?.let { page = PAGE_SUM to it } ?: run { photo = null; clip = text.take(SHARED_MAX) }
+        }
         // 맥의 서버가 살아 있는지 1분마다 (닿지 않으면 15초마다) 본다. 앱이 화면에 있을 때만.
         // 목록에서 닿는 첫 맥을 쓰고, 새로 닿으면 그 맥의 문맥 크기를 읽고 프롬프트 캐시를 미리 채운다 (첫 질문이 30초 걸리지 않게).
         // 서버를 다시 켰으면 앱이 닿지 않은 때를 못 봤어도(3초 만에 다시 뜬다) 앞부분 캐시를 불러오고 미리 채운다 (restore).
@@ -707,6 +735,7 @@ class MainActivity : ComponentActivity() {
         // 마지막 차례가 말 한 번뿐이면(카드도 알림도 없으면) 모델의 기억으로 한 답이다: 네이버에서 확인할 주소
         val check = items.takeLast(2).takeIf { status == null && it.size == 2 }?.let { (q, a) ->
             if (q !is Item.Said || !q.mine || q.photo != null || a !is Item.Said || a.mine) return@let null
+            if (q.text == PAGE_SUM || SHARED_MARK in q.text) return@let null
             q.text.removePrefix(PAGE_ASK).let { ask -> checkUrl(ask, a.text)?.let { ask to it } }
         }
         // 끝까지 따라 내려간다 (다음 할 일 버튼이 있으면 그것까지)
@@ -780,7 +809,12 @@ class MainActivity : ComponentActivity() {
             BackHandler(guiding) { guiding = false }
             val web = page
             if (web != null) {
-                Web(web.second, Modifier.weight(1f), onBack = { page = null }, read = { send(PAGE_ASK + web.first, it) })
+                // 공유받은 주소가 바뀌면 새로 연다
+                androidx.compose.runtime.key(web) {
+                    Web(web.second, if (web.first == PAGE_SUM) "읽고 요약하기" else "읽고 다시 답하기", status != null, Modifier.weight(1f), onBack = { page = null }, read = { raw ->
+                        send(web.first, if (web.first == PAGE_SUM) pageText(raw, 2_500) else pageText(raw))
+                    })
+                }
             } else if (guiding) {
                 Guide(Modifier.weight(1f), onBack = { guiding = false }, ask = { guiding = false; send(it) }, shoot = { prompt -> guiding = false; autoAsk = prompt; shoot() })
             } else if (browsing && setting) {
@@ -905,12 +939,13 @@ class MainActivity : ComponentActivity() {
                     if (next.isNotEmpty() || check != null) item(key = "next") {
                         Row(Modifier.animateItem().rise().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             next.forEach { (label, prompt) -> Example("$label ›") { send(prompt) } }
-                            check?.let { Example("네이버에서 확인 ›") { page = it } }
+                            check?.let { (ask, url) -> Example("네이버에서 확인 ›") { page = PAGE_ASK + ask to url } }
                         }
                     }
                 }
             }
             // 웹 화면에서는 입력창 자리에 [읽고 다시 답하기]가 있다
+            if (web == null) clip?.let { Clip(it, onDrop = { clip = null }, ask = ::send) }
             if (web == null) InputBar(
                 value = input,
                 onValue = { input = it },
@@ -1304,6 +1339,24 @@ private fun NoticeRow(item: Item.Notice, undo: (() -> Unit)?) {
     }
 }
 
+/** 말풍선에서 물은 말과 공유받은 글의 앞부분을 나누는 표시. */
+private const val SHARED_MARK = "\n공유받은 글: "
+
+/** 입력창 위의 공유받은 글: 앞 두 줄과 바로 시킬 수 있는 말. */
+@Composable
+private fun Clip(text: String, onDrop: () -> Unit, ask: (String) -> Unit) = Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Hud("공유받은 글")
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        TextButton(onClick = onDrop) { Text("빼기", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("요약해 줘", "번역해 줘", "일정에 넣어 줘").forEach { Example(it) { ask(it) } }
+    }
+}
+
 /** 알약 모양 입력창. 왼쪽은 사진 붙이기, 오른쪽은 비어 있으면 마이크, 글이나 사진이 있으면 보내기. */
 @Composable
 private fun InputBar(
@@ -1666,6 +1719,15 @@ private fun Settings(
                     // 휴대폰이 "홈 화면에 추가할까요?"를 묻는다. 지원하지 않는 런처면 위젯 목록에서 직접 끌어다 놓는다.
                     val widgets = android.appwidget.AppWidgetManager.getInstance(context)
                     if (widgets.isRequestPinAppWidgetSupported) widgets.requestPinAppWidget(android.content.ComponentName(context, Widget::class.java), null, null)
+                }) { Arrow(false) }
+            }
+        }
+        item {
+            Group("옆 버튼") {
+                val on = context.getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
+                Setting("옆 버튼으로 부르기", if (on) "옆 버튼을 길게 눌러 바로 말할 수 있어요." else "디지털 어시스턴트 앱을 AI 앤드류로 바꾸면 옆 버튼을 길게 눌러 말할 수 있어요.", onClick = {
+                    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+                        .onFailure { runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } }
                 }) { Arrow(false) }
             }
         }

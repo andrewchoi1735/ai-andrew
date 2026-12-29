@@ -35,6 +35,7 @@ android/ 앱 ──Tailscale──▶ mac/ llama-server :8080 (Ternary Bonsai 2.
 | `messages` | `system` 하나 + 대화 기록. 사용자 말 앞에 `[지금: 2026-11-27T10:00 (금)]` 줄을 붙인다 |
 | 사진 | 사용자가 사진을 보낸 차례에만 그 사용자 말의 `content`를 `[{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,…"}}, {"type":"text","text":"…"}]`로 보낸다. 긴 변 1024px JPEG. 차례가 끝나면 기록에서 `[사진]` 글로 바꾼다. 사진 차례는 도구를 부르지 않고 한 번에 답하며, 도구 정의는 그대로 두고(캐시) `response_format`(json_schema)으로 답을 두 모양 중 하나로 받는다: `{mode: 글, to, lines[] ({o, t}, 15줄까지)}` 또는 `{mode: 무엇, name, confidence: 높음·보통·낮음, facts[] (3개까지), answer}`. 글이면 말은 앱이 "사진 속 글을 옮겼어요."로 붙인다 (모델이 쓰면 번역을 되풀이해 느리다). 세 번째 모양 `{mode: 일정, title, start, end, place, allDay}`이면 앱이 게이트로 `calendar_add`를 실행한다 (청첩장, 포스터). mode가 글이면 사진 번역(`TranslateCard`), 무엇이면 사진 카드(`DetailCard`). 사진 질문은 temperature 0.2로 묶는다. 형식 안내 글(`rule`)은 기록에 남기지 않는다. 맥의 서버는 이미지 해석 파일(mmproj)을 `-hf`로 함께 받아 둔다 |
 | 웹 페이지 | 사용자가 앱 안에서 연 페이지를 읽게 한 차례에만 그 사용자 말의 `content`를 글 조각 둘(`PAGE_ASK`로 시작하는 말, 페이지 글 1,500자까지와 안내 `PAGE_RULE`)로 보낸다. 바깥 글이라 도구 호출이 와도 돌리지 않고, 차례가 끝나면 페이지 글은 기록에서 뺀다 |
+| 공유받은 글 | 다른 앱의 [공유]로 받은 글은 그 사용자 말 뒤에 `[공유받은 글]`과 `[글 끝]`으로 감싸고 안내(`SHARED_RULE`)와 함께 붙인다 (3,000자까지, `SHARED_MAX`). 이어서 물을 수 있게 기록에 남긴다. 도구는 부를 수 있지만 바깥 글을 읽은 차례로 다룬다 (`Gate.turn(outside = true)`) |
 | `tools` | 앱의 도구 정의 (OpenAI `function` 형식) |
 | `chat_template_kwargs` | `{"enable_thinking": false}` (P7) |
 | 샘플링 | `temperature` 0.7, `top_p` 0.8, `presence_penalty` 0 (1.5면 이름과 장소를 베껴 쓰다 틀린다) |

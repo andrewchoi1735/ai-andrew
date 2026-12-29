@@ -61,6 +61,18 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 디지털 어시스턴트로 고르면 옆 버튼을 길게 눌러 연다 (바로 듣는다) -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- 다른 앱의 [공유]: 글, 링크, 사진. 입력창에 붙이기만 하고 보내기는 사용자가 누른다 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
         <receiver android:name=".MorningReceiver" android:exported="false">
             <intent-filter>

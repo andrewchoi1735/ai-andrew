@@ -43,12 +43,12 @@ private const val BODY = """(function() {
 })()"""
 
 /**
- * 앱 안의 웹 화면. 사용자가 연 페이지를 그대로 보여 주고, [읽고 다시 답하기]를 누를 때만 지금 페이지의 글을 [read]로 넘긴다.
+ * 앱 안의 웹 화면. 사용자가 연 페이지를 그대로 보여 주고, 아래 버튼([label])을 누를 때만 지금 페이지의 글을 [read]로 넘긴다. [busy]면 앞의 답을 기다리는 중이다.
  * 앱이나 모델이 페이지를 누르거나 뒤에서 열지 않는다. https만 연다 (다른 앱을 여는 링크도 막는다).
  */
 @SuppressLint("SetJavaScriptEnabled") // 네이버가 스크립트로 그린다. 페이지에 앱의 기능을 열어 주지 않는다 (addJavascriptInterface 없음)
 @Composable
-fun Web(url: String, modifier: Modifier, onBack: () -> Unit, read: (String) -> Unit) {
+fun Web(url: String, label: String, busy: Boolean, modifier: Modifier, onBack: () -> Unit, read: (String) -> Unit) {
     var host by remember { mutableStateOf("") }
     var web by remember { mutableStateOf<WebView?>(null) }
     var empty by remember { mutableStateOf(false) }
@@ -78,12 +78,12 @@ fun Web(url: String, modifier: Modifier, onBack: () -> Unit, read: (String) -> U
             onRelease = { it.destroy() },
         )
         Text(
-            if (empty) "이 페이지에서는 글을 읽지 못했어요" else "읽고 다시 답하기",
-            Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(50)).background(if (empty) MaterialTheme.colorScheme.outline else Mint)
+            if (empty) "이 페이지에서는 글을 읽지 못했어요" else if (busy) "앞의 답을 쓰는 중이에요" else label,
+            Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(50)).background(if (empty || busy) MaterialTheme.colorScheme.outline else Mint)
                 .press {
-                    web?.evaluateJavascript(BODY) { json ->
-                        val text = pageText(runCatching { org.json.JSONTokener(json).nextValue() as? String }.getOrNull().orEmpty())
-                        if (text.length < 80) empty = true else read(text)
+                    if (!busy) web?.evaluateJavascript(BODY) { json ->
+                        val text = runCatching { org.json.JSONTokener(json).nextValue() as? String }.getOrNull().orEmpty()
+                        if (pageText(text).length < 80) empty = true else read(text)
                     }
                 }.padding(vertical = 14.dp),
             color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
