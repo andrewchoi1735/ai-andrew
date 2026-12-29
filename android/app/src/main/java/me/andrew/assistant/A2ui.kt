@@ -587,16 +587,19 @@ fun Picture(path: String, modifier: Modifier) {
 data class Detail(
     val kind: String, val title: String, val value: String, val lines: List<String>, val endsAt: Long, val lat: Double?, val lon: Double?,
     val photo: String = "", val confidence: String = "", val seconds: Long = 0, val by: String = "",
+    /** 줄마다 아래에 그릴 막대의 길이 (0~100). 비면 막대가 없다. */
+    val bars: List<Int> = emptyList(),
 ) {
     companion object {
         fun from(props: JSONObject): Detail? {
-            val kind = props.optString("kind").takeIf { it in setOf("alarm", "timer", "location", "photo", "route", "weather", "date", "taxi", "mac") } ?: return null
+            val kind = props.optString("kind").takeIf { it in setOf("alarm", "timer", "location", "photo", "route", "weather", "date", "taxi", "mac", "usage") } ?: return null
             val lines = props.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.optString(it).take(60) } }.orEmpty().take(4)
             return Detail(
                 kind, props.optString("title").take(30).ifBlank { return null }, props.optString("value").take(30), lines,
                 props.optLong("endsAt", 0), props.optDouble("lat").takeIf { !it.isNaN() }, props.optDouble("lon").takeIf { !it.isNaN() },
                 props.optString("photo"), props.optString("confidence").take(4), props.optLong("seconds", 0),
                 props.optString("by").takeIf { it in setOf("public", "car", "walk") } ?: "public",
+                props.optJSONArray("bars")?.let { a -> (0 until a.length()).map { a.optInt(it).coerceIn(0, 100) } }.orEmpty(),
             )
         }
     }
@@ -643,7 +646,10 @@ private fun DetailCard(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen: 
                 Box(Modifier.fillMaxWidth(part).fillMaxHeight().background(Brush.horizontalGradient(listOf(colors.primary.copy(alpha = 0.4f), colors.primary))))
             }
         }
-        d.lines.forEachIndexed { i, it -> Text(it, Modifier.cascade(i).padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+        d.lines.forEachIndexed { i, it ->
+            Text(it, Modifier.cascade(i).padding(top = if (d.bars.isEmpty()) 2.dp else 10.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            d.bars.getOrNull(i)?.let { b -> Box(Modifier.padding(top = 4.dp).fillMaxWidth(b.coerceAtLeast(2) / 100f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.primary)) }
+        }
         DetailFooter(d, undo, undone, listen)
     }
 }
@@ -682,7 +688,7 @@ private fun DetailFooter(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen
             else if (d.kind == "weather") context.packageManager.getLaunchIntentForPackage(SAMSUNG_WEATHER)?.let { app ->
                 TextButton(onClick = { open(context, app) }) { Text("날씨 앱에서 보기  ›", fontWeight = FontWeight.SemiBold) }
             }
-            else if (!undone && d.kind != "date" && d.kind != "mac") TextButton(onClick = {
+            else if (!undone && d.kind !in setOf("date", "mac", "usage")) TextButton(onClick = {
                 open(context, when (d.kind) {
                     "alarm" -> Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
                     "timer" -> Intent(android.provider.AlarmClock.ACTION_SHOW_TIMERS)
@@ -700,7 +706,7 @@ private fun DetailFooter(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen
 /** 카드 꼬리표. */
 internal val kinds = mapOf(
     "alarm" to "알람", "timer" to "타이머", "location" to "위치", "photo" to "사진", "route" to "길찾기",
-    "weather" to "날씨", "date" to "날짜", "taxi" to "택시", "mac" to "맥",
+    "weather" to "날씨", "date" to "날짜", "taxi" to "택시", "mac" to "맥", "usage" to "사용 시간",
 )
 
 private val words = setOf("location", "route", "date", "taxi", "mac")

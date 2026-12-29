@@ -16,6 +16,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 class GateTest {
@@ -649,6 +650,7 @@ class PeopleTest {
         override suspend fun contacts(query: String) = listOf(Contact("엄마", listOf("01012345678")))
         override suspend fun calls(limit: Int) = listOf(Call("엄마", "01012345678", "부재중", LocalDateTime.of(2026, 11, 27, 11, 0), 0))
         override suspend fun health(day: java.time.LocalDate) = Health(day, 8432, null, null, emptyList())
+        override suspend fun appTime(first: LocalDate, last: LocalDate) = listOf(AppTime(last, 3_600_000, mapOf("YouTube" to 3_600_000)))
         override suspend fun location() = Place(37.5, 127.03, 800f, "서울특별시 강남구 역삼동")
         override suspend fun geocode(name: String) = Place(37.498, 127.028, 0f, "서울특별시 강남구 강남대로 396")
         override suspend fun search(query: String, kind: String) = listOf(Found("강남 칼국수", "한식 · 서울 강남구 강남대로 1", "https://example.com/a", number = "02-123-4567"))
@@ -696,7 +698,7 @@ class PeopleTest {
             val input = when (name) {
                 "contacts_find" -> """{"name":"엄마"}"""
                 "calendar_read" -> """{"start":"2026-11-27T00:00","end":"2026-11-28T00:00"}"""
-                "health_read" -> """{"day":"2026-11-27"}"""
+                "health_read", "app_usage" -> """{"day":"2026-11-27"}"""
                 "translate" -> """{"original":"안녕","translated":"Hello","from":"ko","to":"en"}"""
                 "directions" -> """{"to":"강남역"}"""
                 "search" -> """{"query":"강남역 맛집","kind":"장소"}"""
@@ -1261,6 +1263,69 @@ class AgenticTest {
         val send = Tool("sms_send", 2, "", JSONObject(), validate = { null }, run = { "보냄" })
         Agent({ _, _ -> replies.removeFirst() }, Gate(listOf(send)) { _, _ -> false }, system = { "S" }).send("엄마한테 문자 보내 줘", { said += it })
         assertEquals(listOf("확인해 볼게요.", "알겠어요, 취소했어요."), said)
+    }
+
+    /** 앞에 떠 있던 시간만 센다: 홈 화면, 화면이 꺼진 동안, 자정 전은 빼고, 나눠 쓴 화면은 합계에 한 번만. */
+    @Test fun countsAppTime() {
+        val m = 60_000L
+        val names = mapOf("yt" to "YouTube", "map" to "지도")
+        val events = listOf(
+            Use(-30 * m, "yt", "A", true), Use(10 * m, "yt", "A", false),   // 자정을 넘겨 10분
+            Use(10 * m, "home", "H", true), Use(20 * m, "home", "H", false),
+            Use(20 * m, "yt", "A", true), Use(21 * m, "yt", "B", true), Use(21 * m, "yt", "A", false), Use(30 * m, "", "", false), // 화면이 바뀌어도 이어서 10분, 꺼지면 끝
+            Use(50 * m, "yt", "B", true), Use(55 * m, "map", "M", true), Use(60 * m, "yt", "B", false), // 5분 겹침
+        )
+        val d = LocalDate.of(2026, 12, 29)
+        val t = useTime(events, names, d, 0, 70 * m)
+        assertEquals(mapOf("YouTube" to 30 * m, "지도" to 15 * m), t.apps)
+        assertEquals(40 * m, t.total)
+        assertEquals(0L, useTime(emptyList(), names, d, 0, 70 * m).total)
+        // 쓰다가 전원이 나갔다가 다시 켜졌다: 꺼져 있던 시간은 세지 않는다. 켜질 때 앱이 먼저 떠도 그 뒤는 센다
+        val dead = listOf(Use(0, "yt", "A", true), Use(1 * m, "yt", "A", false), Use(1 * m, "map", "M", true), Use(50 * m, "", "", true), Use(50 * m, "yt", "A", true), Use(52 * m, "", "", false),
+            Use(60 * m, "yt", "A", true), Use(60 * m + 20, "", "", true), Use(63 * m, "yt", "A", false))
+        assertEquals(mapOf("YouTube" to 6 * m), useTime(dead, names, d, 0, 70 * m).apps)
+    }
+
+    /** 카드와 요약의 숫자는 앱이 만든다. 앱 이름은 비슷한 것 가운데 가장 가까운 하나로 찾는다. */
+    @Test fun appUsageAnswers() = runBlocking {
+        val m = 60_000L
+        val today = LocalDate.of(2026, 12, 29)
+        var on = true
+        val cards = mutableListOf<JSONObject>()
+        val offers = mutableListOf<String>()
+        val phone = object : Phone {
+            override suspend fun events(from: LocalDateTime, to: LocalDateTime) = emptyList<Event>()
+            override suspend fun addEvent(event: Event, private: Boolean) = null
+            override suspend fun deleteEvent(id: Long) {}
+            override suspend fun appTime(first: LocalDate, last: LocalDate) = if (!on) throw Denied() else
+                (0..last.toEpochDay() - first.toEpochDay()).map { first.plusDays(it) }.map { d ->
+                    if (d < today.minusDays(1)) AppTime(d, 0, emptyMap()) else AppTime(d, 90 * m, mapOf("네이버 지도" to 10 * m, "네이버" to 20 * m, "YouTube" to 60 * m, "X" to 30_000L))
+                }
+        }
+        val screen = object : Screen {
+            override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) { cards += surface }
+            override fun notice(text: String, undo: (suspend () -> Unit)?) {}
+            override fun offer(text: String, label: String, action: suspend () -> Unit) { offers += label }
+        }
+        val gate = Gate(tools(phone, screen) { today.atTime(15, 0) }) { _, _ -> false }
+        fun card() = Detail.from(root(cards.last())!!)!!
+
+        assertTrue(gate.execute("app_usage", """{"day":"2026-12-29"}""").contains("YouTube 1시간, 네이버 20분, 네이버 지도 10분"))
+        assertEquals("오늘 사용 시간" to "1시간 30분", card().title to card().value)
+        assertEquals(listOf(100, 33, 16), card().bars) // 1분이 안 되는 앱은 뺀다
+        gate.execute("app_usage", """{"day":"2026-12-29","app":"네이버"}""")
+        assertEquals("오늘 네이버" to "20분", card().title to card().value)
+        gate.execute("app_usage", """{"day":"2026-12-29","app":"유튜브"}""")
+        assertEquals("1시간", card().value)
+        // 기록이 없는 앞날은 평균에 넣지 않는다
+        assertTrue(gate.execute("app_usage", """{"day":"2026-12-29","from":"2026-12-23"}""").contains("합계 3시간, 하루 평균 1시간 30분"))
+        val n = cards.size
+        assertTrue(gate.execute("app_usage", """{"day":"2026-12-29","app":"netflix"}""").contains("쓴 기록이 없습니다"))
+        assertTrue(gate.execute("app_usage", """{"day":"2026-12-30"}""").contains("잘못"))
+        on = false
+        assertTrue(gate.execute("app_usage", """{"day":"2026-12-29"}""").contains("꺼져"))
+        assertEquals(listOf(USE_ACCESS), offers)
+        assertEquals(n, cards.size)
     }
 
     /** 카톡 답장은 떠 있는 대화에만, 승인 카드를 민 뒤에만 나간다. 카드에는 앱이 아는 방 이름이 뜬다. */

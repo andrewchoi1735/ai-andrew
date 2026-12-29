@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+    <!-- 앱 사용 시간: 사용자가 휴대폰 설정에서 켠다. 물을 때만 읽는다. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ProtectedPermissions" />
     <!-- 전화 기능이 없는 기기에도 설치는 되게 -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
@@ -42,6 +44,15 @@
         <package android:name="net.daum.android.map" />
         <!-- 택시: 목적지를 넣은 채로 카카오 T 열기 -->
         <package android:name="com.kakao.taxi" />
+        <!-- 앱 사용 시간: 쓴 앱의 이름을 읽고, 홈 화면은 세지 않는다 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application

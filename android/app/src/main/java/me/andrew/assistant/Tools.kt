@@ -64,6 +64,10 @@ interface Phone {
     fun chat(id: String): Note? = null
     /** 알림의 답장 칸으로 보낸다. 앱이 받았는지 알 수 없으면 false. */
     suspend fun reply(id: String, text: String): Boolean = throw UnsupportedOperationException()
+    /** 날마다 앱을 화면에 띄운 시간. 사용 정보 접근이 꺼져 있으면 [Denied]. */
+    suspend fun appTime(first: LocalDate, last: LocalDate): List<AppTime> = throw UnsupportedOperationException()
+    /** 휴대폰 설정의 사용 정보 접근 화면을 연다. 켜는 것은 사용자가 한다. */
+    fun openUseAccess(): Unit = throw UnsupportedOperationException()
     /** 휴대폰 설정의 알림 접근 화면을 연다. 켜는 것은 사용자가 한다. */
     fun openNoteAccess(): Unit = throw UnsupportedOperationException()
     suspend fun sendSms(number: String, text: String): Unit = throw UnsupportedOperationException()
@@ -126,6 +130,66 @@ fun detail(kind: String, title: String, value: String, lines: List<String>, extr
     JSONObject().put("kind", kind).put("title", title).put("value", value).put("lines", JSONArray(lines.filter { it.isNotEmpty() })).apply(extra)
 
 private fun hm(minutes: Long) = if (minutes >= 60) "${minutes / 60}시간" + (if (minutes % 60 > 0) " ${minutes % 60}분" else "") else "${minutes}분"
+
+/** 휴대폰이 남긴 일: [app]의 [screen]이 앞에 떴다([on])거나 물러났다. [app]이 비면 화면이 켜졌거나([on]) 꺼졌다 (모두 물러남). */
+data class Use(val at: Long, val app: String, val screen: String, val on: Boolean)
+
+/** 하루 동안 앱을 앞에 띄운 시간(ms). [apps]는 이름마다, [total]은 나눠 쓴 화면을 겹쳐 세지 않은 합계. */
+data class AppTime(val day: LocalDate, val total: Long, val apps: Map<String, Long>)
+
+/** [from]부터 [to]까지 앞에 떠 있던 시간을 센다. [names]에 없는 앱(홈 화면, 권한 창)은 세지 않는다. */
+fun useTime(events: List<Use>, names: Map<String, String>, day: LocalDate, from: Long, to: Long): AppTime {
+    val up = mutableSetOf<Pair<String, String>>()
+    val apps = mutableMapOf<String, Long>()
+    var total = 0L
+    var last = from
+    fun pass(at: Long) {
+        val span = at.coerceIn(from, to) - last.coerceIn(from, to)
+        val shown = up.mapNotNull { names[it.first] }.toSet()
+        if (span > 0 && shown.isNotEmpty()) {
+            total += span
+            shown.forEach { apps.merge(it, span, Long::plus) }
+        }
+        last = at
+    }
+    for (e in events) {
+        // 전원이 갑자기 나가면 물러났다는 기록이 없다. 화면이 새로 켜졌으면 그 앞은 꺼져 있던 시간이다 (에뮬레이터에서 1분이 3시간 56분이 됐다).
+        // 5초: 켜질 때 앱이 뜬 기록이 화면이 켜진 기록보다 조금 먼저 올 수 있다.
+        if (e.app.isEmpty() && e.on && e.at - last > 5_000) up.clear()
+        pass(e.at)
+        if (e.app.isEmpty()) { if (!e.on) up.clear() } else if (e.on) up += e.app to e.screen else up -= e.app to e.screen
+    }
+    pass(to)
+    return AppTime(day, total, apps)
+}
+
+/** 앱 사용 시간 카드(DetailCard)와 모델이 옮길 요약. [app]이면 그 앱만 ([days]의 이름 그대로). 계산은 모두 앱이 한다. */
+fun usage(days: List<AppTime>, today: LocalDate, app: String? = null): Pair<JSONObject, String> {
+    fun min(ms: Long) = hm(ms / 60_000)
+    fun of(d: AppTime) = if (app == null) d.total else d.apps[app] ?: 0L
+    val sum = days.sumOf(::of)
+    val ranked = days.flatMap { it.apps.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }.filter { it.value >= 60_000 }.entries.sortedByDescending { it.value }
+    val one = days.size == 1
+    val period = if (!one) "${days.first().day.format(shortDay)}~${days.last().day.format(shortDay)}" else when (days[0].day) {
+        today -> "오늘"
+        today.minusDays(1) -> "어제"
+        else -> dayText(days[0].day, today)
+    }
+    val most = days.maxBy(::of)
+    val top = ranked.take(4)
+    val lines = when {
+        app == null -> top.map { "${it.key} ${min(it.value)}" }
+        one -> listOf("휴대폰 전체 ${min(days[0].total)}")
+        else -> listOf("모두 ${min(sum)}", "가장 많이 쓴 날 ${dayText(most.day, today)} ${min(of(most))}")
+    }
+    val card = detail("usage", period + (if (app != null) " $app" else " 사용 시간") + if (one) "" else " (하루 평균)", min(sum / days.size), lines) {
+        if (app == null && top.isNotEmpty()) put("bars", JSONArray(top.map { (it.value * 100 / top[0].value).toInt() }))
+    }
+    val text = (app ?: "휴대폰 전체") + "\n" + days.joinToString("\n") { "${dayText(it.day, today)}${if (it.day == today) " 지금까지" else ""} ${min(of(it))}" } +
+        (if (one) "" else "\n합계 ${min(sum)}, 하루 평균 ${min(sum / days.size)}") +
+        if (app == null) "\n많이 쓴 앱: " + ranked.take(8).joinToString(", ") { "${it.key} ${min(it.value)}" }.ifEmpty { "없음" } else ""
+    return card to text
+}
 
 /** 두 좌표 사이의 직선 거리(km). */
 fun km(aLat: Double, aLon: Double, bLat: Double, bLon: Double): Double {
@@ -239,11 +303,14 @@ const val NOTE_ACCESS = "알림 접근 켜기"
 /** 답장이 가는 곳. 단체방에서 말한 사람에게만 가는 줄 알지 않게 모델에 알린다. */
 private fun Note.place() = if (group) "$room 단체방(모두가 봄)" else room
 
+/** 사용 정보 접근 화면을 여는 버튼 ([NOTE_ACCESS]와 같다). */
+const val USE_ACCESS = "사용 정보 접근 켜기"
+
 /** 사용자가 말한 앱 이름이 이 앱인지: "카톡"은 카카오톡, "인스타"는 Instagram. */
 fun sameApp(label: String, asked: String): Boolean {
     fun plain(s: String) = s.lowercase().filterNot { it.isWhitespace() }
     val a = plain(asked).let { appNames[it] ?: it }
-    return plain(label).let { it.contains(a) || a.contains(it) }
+    return plain(label).let { it.contains(a) || it.length > 1 && a.contains(it) } // "넷플릭스(netflix)"를 찾는데 X가 걸리지 않게
 }
 
 // ponytail: 이름이 다르게 불리는 앱만. 안 맞으면 도구가 알림이 있는 앱 이름을 모델에 알려 준다.
@@ -542,6 +609,26 @@ fun translationCard(from: String, to: String, lines: List<Pair<String, String>>,
 /** 2등급 도구의 번호 확인. */
 private fun numberError(input: JSONObject) = if (phoneNumber(input.optString("number")) == null) "number는 010-1234-5678 같은 전화번호여야 합니다. 이름이면 contacts_find로 먼저 번호를 찾으세요" else null
 
+/** 기간을 받는 도구(건강, 앱 사용 시간)의 `day`와 `from`이 틀린 이유. 맞으면 null. */
+private fun rangeError(input: JSONObject, today: LocalDate): String? {
+    val day = runCatching { LocalDate.parse(input.optString("day").take(10)) }.getOrNull()
+    val raw = input.optString("from")
+    val from = if (raw.isBlank()) day else runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
+    return when {
+        day == null -> "day는 2026-11-28 형식이어야 합니다"
+        day.isAfter(today) -> "day는 오늘이나 그 전이어야 합니다"
+        from == null -> "from은 2026-11-23 형식이거나 빈 문자열이어야 합니다"
+        from.isAfter(day) || from.plusDays(6).isBefore(day) -> "from은 day와 같거나 7일 안의 앞날이어야 합니다"
+        else -> null
+    }
+}
+
+/** [rangeError]를 통과한 입력의 첫날과 마지막 날. */
+private fun range(input: JSONObject): Pair<LocalDate, LocalDate> {
+    val last = LocalDate.parse(input.getString("day").take(10))
+    return (input.optString("from").takeIf { it.isNotBlank() }?.let { LocalDate.parse(it.take(10)) } ?: last) to last
+}
+
 fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -> LocalDateTime = LocalDateTime::now): List<Tool> {
     // 이 대화에서 앱이 읽거나 넣어 보여 준 일정. 고치기·지우기는 여기 있는 id만 받는다 (모델이 id를 지어내지 못하게).
     val seen = mutableMapOf<Long, Event>()
@@ -693,21 +780,9 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
             "from" to text("첫날 (이번 주면 월요일, 최근 일주일이면 6일 전). 하루면 빈 문자열"),
             optional = setOf("from"),
         ),
-        validate = { input ->
-            val day = runCatching { LocalDate.parse(input.optString("day").take(10)) }.getOrNull()
-            val raw = input.optString("from")
-            val from = if (raw.isBlank()) day else runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
-            when {
-                day == null -> "day는 2026-11-28 형식이어야 합니다"
-                day.isAfter(now().toLocalDate()) -> "day는 오늘이나 그 전이어야 합니다"
-                from == null -> "from은 2026-11-23 형식이거나 빈 문자열이어야 합니다"
-                from.isAfter(day) || from.plusDays(6).isBefore(day) -> "from은 day와 같거나 7일 안의 앞날이어야 합니다"
-                else -> null
-            }
-        },
+        validate = { input -> rangeError(input, now().toLocalDate()) },
         run = { input ->
-            val last = LocalDate.parse(input.getString("day").take(10))
-            val first = input.optString("from").takeIf { it.isNotBlank() }?.let { LocalDate.parse(it.take(10)) } ?: last
+            val (first, last) = range(input)
             val all = (0..last.toEpochDay() - first.toEpochDay()).map { phone.health(first.plusDays(it)) }
             // 기록이 시작되기 전의 빈 날은 빼고 보여 준다 (삼성 헬스는 동기화한 날부터 보낸다). 아무 기록도 없으면 마지막 날만.
             val start = all.indexOfFirst { it.steps != null || it.sleep != null || it.heart != null || it.workouts.isNotEmpty() }
@@ -719,6 +794,36 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
             screen.card(surface("HealthCard", healthCard(days, now().toLocalDate(), note)))
             JSONObject().put("summary", (if (start > 0) "${first.format(shortDay)}~${all[start - 1].day.format(shortDay)}은 기록이 없습니다.\n" else "") + healthSummary(days))
                 .put("say", "카드로 보여 줬습니다. 숫자는 summary의 것만 쓰고 직접 더하거나 계산하지 마세요. 잘 잤는지·많이 걸었는지 같은 판단을 해요체(반말 금지) 한두 문장으로 말하세요. 수면 7시간, 걸음 7천 보를 보통으로 봅니다.").toString()
+        },
+    ),
+    Tool(
+        name = "app_usage",
+        tier = 0,
+        description = "휴대폰과 앱을 얼마나 썼는지(화면에 띄운 시간) 읽는다. \"오늘 유튜브 얼마나 봤어?\", \"폰 많이 썼어?\"",
+        params = schema(
+            "day" to text("마지막 날 2026-11-28"),
+            "from" to text("첫날 (이번 주면 월요일, 최근 일주일이면 6일 전). 하루면 빈 문자열"),
+            "app" to text("앱 하나만 물으면 그 이름. 아니면 빈 문자열"),
+            optional = setOf("from", "app"),
+        ),
+        validate = { input -> if (input.optString("app").length > 30) "app은 30자까지입니다" else rangeError(input, now().toLocalDate()) },
+        run = { input ->
+            val (first, last) = range(input)
+            val all = try { phone.appTime(first, last) } catch (_: Denied) {
+                screen.offer("사용 정보 접근을 켜면 앱 사용 시간을 알려 드려요", USE_ACCESS) { phone.openUseAccess() }
+                return@Tool "사용 정보 접근이 꺼져 있어 읽지 못했습니다. 화면의 [$USE_ACCESS]를 누르라고 해요체 한 문장으로 말하세요."
+            }
+            // 휴대폰은 며칠 지난 기록을 지운다. 기록이 없는 앞날은 평균에 넣지 않는다
+            val days = all.dropWhile { it.total == 0L }.ifEmpty { listOf(all.last()) }
+            val asked = input.optString("app").trim()
+            val used = days.flatMap { it.apps.keys }.distinct()
+            // 이름이 가장 비슷한 하나: "네이버"면 네이버 지도가 아니라 네이버
+            val app = if (asked.isEmpty()) null else used.filter { sameApp(it, asked) }.minByOrNull { kotlin.math.abs(it.length - asked.length) }
+                ?: return@Tool "그 이름의 앱을 쓴 기록이 없습니다. 쓴 앱: ${used.take(20).joinToString(", ")}. 여기에 다른 말로 적힌 같은 앱이 있으면 그 이름으로 다시 부르고, 없으면 쓴 기록이 없다고 말하세요."
+            val (card, summary) = usage(days, now().toLocalDate(), app)
+            screen.card(surface("DetailCard", card))
+            JSONObject().put("summary", (if (days.size < all.size) "${days.first().day.format(shortDay)} 전에는 기록이 없습니다.\n" else "") + summary)
+                .put("say", "카드로 보여 줬습니다. 숫자는 summary의 것만 쓰고 직접 더하거나 계산하지 마세요. 물은 것에 해요체 한두 문장으로 답하고, 많이 썼다고 나무라지 마세요.").toString()
         },
     ),
     Tool(
@@ -1380,6 +1485,7 @@ fun nextSteps(surface: JSONObject): List<Pair<String, String>> {
         }
         "DetailCard" -> when (c.optString("kind")) {
             "route" -> listOf("택시 요금" to "${title}까지 택시 요금 알려 줘", "그곳 날씨" to "$title 날씨 알려 줘")
+            "usage" -> if ("평균" in title) emptyList() else listOf("이번 주는?" to "이번 주 휴대폰 사용 시간 알려 줘")
             "place" -> listOf("가는 길" to "$title 가는 길 알려 줘")
             "location" -> listOf("여기 날씨" to "지금 여기 날씨 알려 줘")
             else -> emptyList()

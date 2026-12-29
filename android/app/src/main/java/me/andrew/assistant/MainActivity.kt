@@ -176,6 +176,7 @@ internal fun Item.json(): JSONObject = when (this) {
 /** 사용자가 할 일 버튼은 다시 연 대화에서도 살아 있어야 한다. 줄의 글이 그 버튼을 누르라고 해서다. */
 private fun chore(label: String): (suspend () -> Unit)? = when (label) {
     NOTE_ACCESS -> ({ Assistant.phone.openNoteAccess() })
+    USE_ACCESS -> ({ Assistant.phone.openUseAccess() })
     else -> null
 }
 
@@ -202,6 +203,7 @@ private fun doingTool(tool: String) = when (tool) {
     "notifications_read" -> "알림 읽는 중"
     "sms_send", "note_reply", "call" -> "승인을 기다리는 중"
     "health_read" -> "건강 기록 보는 중"
+    "app_usage" -> "사용 시간 보는 중"
     "alarm_set" -> "알람 맞추는 중"
     "timer_set" -> "타이머 맞추는 중"
     "location_now" -> "위치 찾는 중"
@@ -236,7 +238,7 @@ private val guide = listOf(
     Section("알람 · 타이머", listOf(Quick("7시 반에 깨워 줘"), Quick("라면 타이머 3분"))),
     Section("전화 · 문자", listOf(Quick("부재중 전화 있었어?"), Quick("엄마한테 곧 간다고 문자 보내 줘"), Quick("쌓인 알림 정리해 줘")), "문자와 전화는 보내기 전에 꼭 한 번 확인을 받아요."),
     Section("길 · 이동", listOf(Quick("강남역 가는 길 알려 줘"), Quick("서울역까지 택시 불러 줘")), "지도 앱이나 카카오 T를 목적지를 넣은 채로 열어 줘요. 호출은 직접 눌러요."),
-    Section("생활", listOf(Quick("내일 비 와?"), Quick("이번 주 잘 잤어?"), Quick("동네 빵집 찾아 줘")), "검색은 네이버 검색 열쇠가 있을 때만 돼요."),
+    Section("생활", listOf(Quick("내일 비 와?"), Quick("이번 주 잘 잤어?"), Quick("오늘 휴대폰 얼마나 썼어?"), Quick("동네 빵집 찾아 줘")), "검색은 네이버 검색 열쇠가 있을 때만 돼요."),
     Section("사진", listOf(Quick("이 메뉴판 번역해 줘", "이거 번역해 줘", camera = true), Quick("이 꽃 이름이 뭐야?", camera = true))),
 )
 

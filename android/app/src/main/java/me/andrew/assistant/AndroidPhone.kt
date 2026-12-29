@@ -280,6 +280,42 @@ class AndroidPhone(
         }
     }
 
+    override suspend fun appTime(first: LocalDate, last: LocalDate): List<AppTime> = withContext(Dispatchers.IO) {
+        val ops = context.getSystemService(android.app.AppOpsManager::class.java)
+        if (ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName) != android.app.AppOpsManager.MODE_ALLOWED) throw Denied()
+        fun ms(d: LocalDate) = d.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val now = System.currentTimeMillis()
+        // 자정을 넘겨 쓰던 앱도 세려고 6시간 앞부터 읽는다
+        val log = context.getSystemService(android.app.usage.UsageStatsManager::class.java).queryEvents(ms(first) - 6 * 3_600_000, now)
+        val events = mutableListOf<Use>()
+        val paused = mutableSetOf<Pair<String, String>>()
+        val e = android.app.usage.UsageEvents.Event()
+        while (log != null && log.getNextEvent(e)) when (e.eventType) {
+            android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED -> events += Use(e.timeStamp, e.packageName, e.className.orEmpty(), true)
+            android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED -> {
+                events += Use(e.timeStamp, e.packageName, e.className.orEmpty(), false)
+                paused += e.packageName to e.className.orEmpty()
+            }
+            // 물러난 뒤의 닫힘은 이미 셌다. 그 사이 같은 화면이 새로 떴으면 그것을 끝내면 안 된다. 물러났다는 기록 없이 닫혔을 때(앱이 죽음)만 쓴다
+            android.app.usage.UsageEvents.Event.ACTIVITY_STOPPED -> if (!paused.remove(e.packageName to e.className.orEmpty())) events += Use(e.timeStamp, e.packageName, e.className.orEmpty(), false)
+            android.app.usage.UsageEvents.Event.SCREEN_INTERACTIVE -> events += Use(e.timeStamp, "", "", true)
+            android.app.usage.UsageEvents.Event.SCREEN_NON_INTERACTIVE, android.app.usage.UsageEvents.Event.DEVICE_SHUTDOWN -> events += Use(e.timeStamp, "", "", false)
+        }
+        val pm = context.packageManager
+        // 지금 쓰는 홈 화면 하나만. 홈이 될 수 있는 앱을 모두 빼면 비상용 홈이 든 설정 앱까지 빠진다
+        val home = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        // 앱 목록에 없는 것(권한 창, 전화 화면)과 홈 화면은 앱을 쓴 시간이 아니다
+        val names = events.map { it.app }.distinct().filter { it.isNotEmpty() && it != home && pm.getLaunchIntentForPackage(it) != null }
+            .associateWith { runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrDefault(it) }
+        generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.map { useTime(events, names, it, ms(it), minOf(ms(it.plusDays(1)), now)) }.toList()
+    }
+
+    override fun openUseAccess() {
+        val list = Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // 우리 앱 줄을 바로 연다. 안 되는 휴대폰이면 목록을.
+        runCatching { context.startActivity(Intent(list).setData(Uri.parse("package:${context.packageName}"))) }.onFailure { context.startActivity(list) }
+    }
+
     override fun chat(id: String) = NoteListener.live?.notes()?.find { it.id.isNotEmpty() && it.id == id }
 
     override suspend fun reply(id: String, text: String): Boolean = withContext(Dispatchers.IO) { NoteListener.live!!.reply(id, text) }
