@@ -280,6 +280,10 @@ class AndroidPhone(
         }
     }
 
+    override fun chat(id: String) = NoteListener.live?.notes()?.find { it.id.isNotEmpty() && it.id == id }
+
+    override suspend fun reply(id: String, text: String): Boolean = withContext(Dispatchers.IO) { NoteListener.live!!.reply(id, text) }
+
     override fun openNoteAccess() = context.startActivity(
         Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
             .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, NoteListener.name(context).flattenToString())

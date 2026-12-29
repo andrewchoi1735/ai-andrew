@@ -200,7 +200,7 @@ private fun doingTool(tool: String) = when (tool) {
     "calls_recent" -> "통화 기록 보는 중"
     "sms_read" -> "문자 읽는 중"
     "notifications_read" -> "알림 읽는 중"
-    "sms_send", "call" -> "승인을 기다리는 중"
+    "sms_send", "note_reply", "call" -> "승인을 기다리는 중"
     "health_read" -> "건강 기록 보는 중"
     "alarm_set" -> "알람 맞추는 중"
     "timer_set" -> "타이머 맞추는 중"
@@ -1583,14 +1583,15 @@ private fun ApprovalCard(item: Item.Ask) {
     ) {
         // 처음 보는 사람도 읽히게 (2026-12-18): 묻는 한 문장, 받는 사람 한 줄, 보낼 내용 말풍선, 밀기. 영문 꼬리표·"받는 사람" 같은 칸 이름은 뺐다
         Text(a.question, style = MaterialTheme.typography.titleLarge.phrase, fontWeight = FontWeight.Bold)
-        if (a.number.isNotEmpty()) Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if ((a.number + a.sub).isNotEmpty()) Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(if (a.known) MintSoft else colors.errorContainer),
                 contentAlignment = Alignment.Center,
             ) { Text(if (a.known) a.who.take(1) else "?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = if (a.known) Mint else colors.error) }
             Column(Modifier.padding(start = 12.dp)) {
                 Text(a.who, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                if (a.known) Text(android.telephony.PhoneNumberUtils.formatNumber(a.number, "KR") ?: a.number, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                if (a.sub.isNotEmpty()) Text(a.sub, style = MaterialTheme.typography.bodySmall.phrase, color = colors.onSurfaceVariant)
+                else if (a.known) Text(android.telephony.PhoneNumberUtils.formatNumber(a.number, "KR") ?: a.number, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 else Text("연락처에 없는 번호예요. 번호가 맞는지 봐 주세요.", style = MaterialTheme.typography.bodySmall.phrase, color = colors.error)
             }
         }

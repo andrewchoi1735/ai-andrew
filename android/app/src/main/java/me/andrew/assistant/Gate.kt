@@ -35,6 +35,9 @@ class Gate(
     /** 새 차례 (사용자가 말할 때마다). [outside]면 사용자가 남이 쓴 글을 함께 보냈다 (공유). */
     fun turn(outside: Boolean = false) { this.outside = outside }
 
+    /** 승인 카드를 밀어야 하는 도구인지. */
+    fun waits(name: String) = tools[name]?.tier == 2
+
     suspend fun execute(name: String, arguments: String): String {
         val tool = tools[name] ?: return "없는 도구입니다: $name"
         val input = runCatching { JSONObject(arguments) }.getOrNull()

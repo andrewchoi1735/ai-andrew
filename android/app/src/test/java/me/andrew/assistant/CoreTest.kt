@@ -1251,6 +1251,58 @@ class AgenticTest {
         assertTrue("회의는 3시" in agent.history.toString()) // 이어서 물을 수 있게 남는다
     }
 
+    /** 승인 전에 모델이 "보냈어요"라고 써도 화면에는 띄우지 않는다. */
+    @Test fun neverSaysSentBeforeApproval() = runBlocking {
+        val replies = ArrayDeque(listOf(
+            JSONObject().put("content", "보냈어요.").put("tool_calls", JSONArray().put(JSONObject().put("id", "1").put("function", JSONObject().put("name", "sms_send").put("arguments", "{}")))),
+            JSONObject().put("content", "취소했어요.\n</think>\n\n알겠어요, **취소**했어요."),
+        ))
+        val said = mutableListOf<String>()
+        val send = Tool("sms_send", 2, "", JSONObject(), validate = { null }, run = { "보냄" })
+        Agent({ _, _ -> replies.removeFirst() }, Gate(listOf(send)) { _, _ -> false }, system = { "S" }).send("엄마한테 문자 보내 줘", { said += it })
+        assertEquals(listOf("확인해 볼게요.", "알겠어요, 취소했어요."), said)
+    }
+
+    /** 카톡 답장은 떠 있는 대화에만, 승인 카드를 민 뒤에만 나간다. 카드에는 앱이 아는 방 이름이 뜬다. */
+    @Test fun repliesOnlyAfterApproval() = runBlocking {
+        val at = LocalDateTime.of(2026, 12, 29, 9, 0)
+        val up = mutableListOf(Note("카카오톡", "가족 · 엄마", "저녁은?", at, "a1", "가족", group = true), Note("카카오톡", "민수", "어디?", at, "b2", "민수"), Note("쇼핑", "광고", "세일", at))
+        val sent = mutableListOf<String>()
+        var heard = true
+        val phone = object : Phone {
+            override suspend fun events(from: LocalDateTime, to: LocalDateTime) = emptyList<Event>()
+            override suspend fun addEvent(event: Event, private: Boolean) = null
+            override suspend fun deleteEvent(id: Long) {}
+            override suspend fun notes() = up
+            override fun chat(id: String) = up.find { it.id.isNotEmpty() && it.id == id }
+            override suspend fun reply(id: String, text: String) = heard.also { sent += "$id $text" }
+        }
+        val screen = object : Screen {
+            override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) {}
+            override fun notice(text: String, undo: (suspend () -> Unit)?) {}
+        }
+        val asked = mutableListOf<Approval>()
+        var ok = false
+        val gate = Gate(tools(phone, screen) { at }) { t, i -> asked += approval(t.name, i, phone); ok }
+        val seen = JSONObject(gate.execute("notifications_read", "{}")).getJSONArray("notifications")
+        assertEquals(listOf("a1", "b2", ""), (0 until 3).map { seen.getJSONObject(it).optString("id") })
+
+        for (bad in listOf("""{"id":"","text":"응"}""", """{"id":"zz","text":"응"}""", """{"text":"응"}""", """{"id":"b2","text":" "}""")) assertTrue(gate.execute("note_reply", bad).contains("잘못"))
+        assertTrue(asked.isEmpty())
+        assertTrue(gate.execute("note_reply", """{"id":"b2","text":"가는 중"}""").contains("취소"))
+        assertTrue(sent.isEmpty())
+        ok = true
+        assertTrue(gate.execute("note_reply", """{"id":"a1","text":" 7시에 가요 "}""").startsWith("가족 단체방(모두가 봄) 대화로 보냈습니다"))
+        assertEquals(listOf("a1 7시에 가요"), sent)
+        assertEquals(listOf("민수에게 답장할까요?", "가족 단체방에 답장할까요?"), asked.map { it.question })
+        assertEquals("7시에 가요", asked[1].text)
+        assertTrue("모두" in asked[1].sub)
+        heard = false
+        assertTrue(gate.execute("note_reply", """{"id":"b2","text":"응"}""").contains("확인하지 못했"))
+        up.clear()
+        assertEquals("사라진 알림", approval("note_reply", JSONObject("""{"id":"b2","text":"응"}"""), phone).who)
+    }
+
     /** "[알림 접근 켜기]를 눌러 주세요"라는 글이 남는 대화를 다시 열어도 그 버튼이 있다. 되돌리기는 살아나지 않는다. */
     @Test fun choreButtonsSurviveReopening() {
         val chore = item(1, Item.Notice(0, "켜면 읽어 드려요", {}, ok = true, label = NOTE_ACCESS).json()) as Item.Notice
