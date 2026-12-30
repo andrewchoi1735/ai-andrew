@@ -42,6 +42,8 @@ import android.provider.CalendarContract.Instances
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.LocalDate
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -439,24 +441,26 @@ class AndroidPhone(
         else -> "운동"
     }
 
-    // 알람과 타이머: 휴대폰 시계 앱에 맡긴다. 화면을 띄우지 않고(SKIP_UI) 바로 맞춘다.
-    private fun clockApp(intent: Intent) = context.startActivity(intent.putExtra(AlarmClock.EXTRA_SKIP_UI, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    /**
+     * 알람과 타이머: 시계 앱에 맡긴다. 워치에서 말했으면 워치의 시계에. 워치에 못 맞추면 휴대폰에 대신 맞추지 않는다:
+     * 주머니 속 휴대폰에서는 안드로이드가 시계 앱을 열지 못하게 하고도 알려 주지 않아, 맞춘 것처럼 답하게 된다.
+     */
+    private suspend fun clockApp(o: JSONObject) {
+        val w = Assistant.watch ?: return context.startActivity(clockIntent(o))
+        if (!w.clock(o)) throw NoWatchClock()
+    }
+
+    override val onWatch get() = Assistant.watch != null
 
     override suspend fun setAlarm(time: java.time.LocalTime, label: String, days: List<java.time.DayOfWeek>) = clockApp(
-        Intent(AlarmClock.ACTION_SET_ALARM)
-            .putExtra(AlarmClock.EXTRA_HOUR, time.hour)
-            .putExtra(AlarmClock.EXTRA_MINUTES, time.minute)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
-            .apply {
-                // java.time은 월=1…일=7, Calendar는 일=1…토=7
-                if (days.isNotEmpty()) putExtra(AlarmClock.EXTRA_DAYS, ArrayList(days.map { it.value % 7 + 1 }))
-            },
+        // java.time은 월=1…일=7, Calendar는 일=1…토=7
+        JSONObject().put("hour", time.hour).put("minute", time.minute).put("label", label).put("days", JSONArray(days.map { it.value % 7 + 1 })),
     )
 
     // 되돌리기는 없다: 삼성 시계는 DISMISS_ALARM을 받으면 알람 목록만 열고, DISMISS_TIMER는 도는 타이머도 울리는 타이머도 그대로 둔다 (2026-12-16).
     // 카드의 "시계에서 보기"로 사용자가 끈다.
     override suspend fun setTimer(seconds: Int, label: String) = clockApp(
-        Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds).putExtra(AlarmClock.EXTRA_MESSAGE, label),
+        JSONObject().put("seconds", seconds).put("label", label),
     )
 
     /** 나중에 알릴 것을 예약한다 (Background.kt의 [Watches]). 알림은 앱 밖에서 오니 권한을 지금 묻는다. */

@@ -24,6 +24,8 @@ object Assistant {
     /** 워치가 묻는 차례 (W3). 카드를 모으고, 하는 일을 워치에 띄운다. */
     interface Watch : Screen {
         fun doing(text: String)
+        /** 워치의 시계 앱에 알람이나 타이머를 맞춘다 ([clockIntent]의 입력). 워치가 맞췄다고 답해야 true. */
+        suspend fun clock(o: JSONObject): Boolean
     }
 
     /** 붙어 있는 화면. 워치에서 시킨 2등급은 화면이 붙기를 기다린다 ([approveFromWatch]). */

@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +39,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.MessageClient
@@ -49,6 +51,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import me.andrew.assistant.Mood
 import me.andrew.assistant.Pet
+import me.andrew.assistant.clockIntent
 
 /** 검은 바탕에 민트 한 색. 휴대폰의 민트(#1F7F5C)는 검은 바탕에서 어두워 밝은 쪽을 쓴다. */
 private val Mint = Color(0xFF6ED3AC)
@@ -81,6 +84,13 @@ class Main : ComponentActivity() {
     /** 휴대폰의 답을 기다리는 일. 답이 오면 멈춘다. */
     private var waiting: Job? = null
     private val messages by lazy { Wearable.getMessageClient(this) }
+    /**
+     * 휴대폰이 맞춰 달라는 알람·타이머를 워치의 시계 앱에 연다 (docs/watch.md "워치 시계"). "ok"라고 답해야 휴대폰이 맞췄다고 말한다.
+     * 화면이 보일 때만: 뒤에 있으면 안드로이드가 시계 앱을 열지 않고도 알려 주지 않는다.
+     */
+    private val clock = MessageClient.RpcService { _, _, data -> Tasks.forResult((if (setClock(data.decodeToString())) "ok" else "").encodeToByteArray()) }
+    private fun setClock(json: String) = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+        runCatching { startActivity(clockIntent(JSONObject(json))) }.isSuccess
     private val heard = MessageClient.OnMessageReceivedListener { e ->
         when (e.path) {
             "/doing" -> if (screen is Screen.Wait) screen = Screen.Wait(e.data.decodeToString())
@@ -93,6 +103,9 @@ class Main : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 화면을 닫을 때까지 듣는다: 시계 앱이 잠깐 앞에 떠도 답을 놓치지 않게
+        messages.addListener(heard)
+        messages.addRpcService(clock, "/clock")
         take(intent)
         setContent { MaterialTheme(colorScheme = Scheme) { App() } }
     }
@@ -105,13 +118,13 @@ class Main : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         glance = Glance.read(this)
-        messages.addListener(heard)
     }
 
-    // ponytail: 답은 화면이 떠 있는 동안만 받는다. 기다리다 화면을 닫으면 답은 휴대폰의 대화 목록에만 남는다
-    override fun onPause() {
-        super.onPause()
+    // ponytail: 답은 앱을 닫기 전까지만 받는다. 기다리다 닫으면 답은 휴대폰의 대화 목록에만 남는다
+    override fun onDestroy() {
         messages.removeListener(heard)
+        messages.removeRpcService(clock)
+        super.onDestroy()
     }
 
     /** 들은 말을 휴대폰에 보낸다. 생각과 실행은 휴대폰이 한다 (docs/watch.md W3). */
@@ -141,7 +154,10 @@ class Main : ComponentActivity() {
         listen = i.getBooleanExtra("talk", false)
         glance = Glance.read(this)
         // 디버그 빌드: 말하지 않고 글로 묻는다 (에뮬레이터에는 마이크가 없다). adb만 열 수 있는 입구(.Ask, src/debug)로 온 것만
-        if (i.component?.className == "me.andrew.assistant.wear.Ask") i.getStringExtra("ask")?.let(::ask)
+        if (i.component?.className == "me.andrew.assistant.wear.Ask") {
+            i.getStringExtra("ask")?.let(::ask)
+            i.getStringExtra("clock")?.let { android.util.Log.i("Assistant", "clock ${setClock(it)}") }
+        }
     }
 
     @Composable
@@ -159,6 +175,9 @@ class Main : ComponentActivity() {
                     .putExtra(RecognizerIntent.EXTRA_PROMPT, "말해 보세요")
             )
         }
+        // 기다리는 동안 화면을 켜 둔다. 꺼지면 타이머를 맞추지 못한다
+        val view = LocalView.current
+        LaunchedEffect(screen) { view.keepScreenOn = screen is Screen.Wait }
         LaunchedEffect(listen) { if (listen) { listen = false; talk() } }
         LaunchedEffect(screen) { if (screen is Screen.Answer) haptic.performHapticFeedback(HapticFeedbackType.Confirm) }
         AppScaffold(timeText = { TimeText() }) {

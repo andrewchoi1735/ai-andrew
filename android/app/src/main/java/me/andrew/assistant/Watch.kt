@@ -22,10 +22,11 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.concurrent.TimeUnit
 
 /**
  * 워치의 말을 받는다 (docs/watch.md W3). 워치가 `/ask`로 들은 말을 보내면 휴대폰의 비서가 같은 게이트로 처리하고,
- * 하는 일을 `/doing`으로, 답과 줄인 카드를 `/answer`로 돌려준다. 앱이 꺼져 있어도 깨어난다.
+ * 하는 일을 `/doing`으로, 답과 줄인 카드를 `/answer`로 돌려준다. 알람과 타이머는 `/clock`으로 워치에 맞춘다. 앱이 꺼져 있어도 깨어난다.
  * 워치에서 한 말은 휴대폰의 대화 목록에 "워치" 대화로 남는다 (파일 이름이 w로 시작한다).
  */
 class WatchListener : WearableListenerService() {
@@ -41,7 +42,11 @@ class WatchListener : WearableListenerService() {
             Unit
         }
         // ponytail: 이 스레드에서 답이 끝날 때까지 붙잡는다 (워치의 말은 한 번에 하나). 4분이 넘으면 멈춘다 (승인을 2분 기다릴 수 있다).
-        val answer = runBlocking { withTimeoutOrNull(240_000) { answer(text) { send("/doing", it) } } }
+        val setClock = { o: JSONObject ->
+            runCatching { Tasks.await(Wearable.getMessageClient(this).sendRequest(e.sourceNodeId, "/clock", o.toString().encodeToByteArray()), 15, TimeUnit.SECONDS) }
+                .getOrNull()?.decodeToString() == "ok"
+        }
+        val answer = runBlocking { withTimeoutOrNull(240_000) { answer(text, setClock) { send("/doing", it) } } }
             ?: watchAnswer("휴대폰에서 답이 늦어져 멈췄어요. 다시 말해 주세요.", null)
         send("/answer", answer.toString())
         // 기록이 차면 앞부분을 요약으로 바꾸고, 기억이 바뀌었으면 새 기억으로, 답을 보낸 뒤 맥의 캐시를 채워 둔다 (휴대폰 화면과 같다)
@@ -57,7 +62,7 @@ class WatchListener : WearableListenerService() {
         file?.let { it.writeText(JSONObject(it.readText()).put("history", a.history).toString()) }
     }
 
-    private suspend fun answer(text: String, doing: (String) -> Unit): JSONObject {
+    private suspend fun answer(text: String, setClock: (JSONObject) -> Boolean, doing: (String) -> Unit): JSONObject {
         Assistant.start(this)
         if (Keys.model.isEmpty()) Keys.load(filesDir)
         val cards = mutableListOf<JSONObject>()
@@ -67,6 +72,7 @@ class WatchListener : WearableListenerService() {
             override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) { cards += surface }
             override fun notice(text: String, undo: (suspend () -> Unit)?) { notices += text }
             override fun doing(text: String) = doing(text)
+            override suspend fun clock(o: JSONObject) = setClock(o)
         }
         Assistant.turns.withLock {
             Assistant.watch = sink

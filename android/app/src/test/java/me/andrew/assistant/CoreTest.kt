@@ -838,12 +838,15 @@ class ClockTest {
     private val now = LocalDateTime.of(2026, 11, 27, 15, 0) // 금요일
     private val done = mutableListOf<String>()
     private val cards = mutableListOf<Pair<JSONObject, (suspend () -> Unit)?>>()
+    private var watch = false
+    private var noWatchClock = false
     private val phone = object : Phone {
         override suspend fun events(from: LocalDateTime, to: LocalDateTime) = emptyList<Event>()
         override suspend fun addEvent(event: Event, private: Boolean) = null
         override suspend fun deleteEvent(id: Long) {}
-        override suspend fun setAlarm(time: java.time.LocalTime, label: String, days: List<java.time.DayOfWeek>) { done += "alarm $time $label $days" }
-        override suspend fun setTimer(seconds: Int, label: String) { done += "timer $seconds" }
+        override suspend fun setAlarm(time: java.time.LocalTime, label: String, days: List<java.time.DayOfWeek>) { if (noWatchClock) throw NoWatchClock(); done += "alarm $time $label $days" }
+        override suspend fun setTimer(seconds: Int, label: String) { if (noWatchClock) throw NoWatchClock(); done += "timer $seconds" }
+        override val onWatch get() = watch
         override suspend fun location() = Place(37.50012, 127.03654, 800f, "서울특별시 강남구 역삼동")
     }
     private val screen = object : Screen {
@@ -879,6 +882,20 @@ class ClockTest {
         assertTrue(Detail.from(root(0))!!.endsAt > 0)
         assertEquals(null, cards[0].second) // 되돌리기 없음 (DISMISS_TIMER는 도는 타이머를 끄지 않는다)
         assertTrue(gate.execute("timer_set", """{"seconds":0}""").contains("1~86400"))
+    }
+
+    /** 워치에서 말한 타이머는 워치에서 울린다고 말하고, 워치가 못 맞추면 맞췄다고 하지 않는다. */
+    @Test fun watchTimerRingsOnTheWatchOrFails() = runBlocking {
+        watch = true
+        assertTrue(gate.execute("timer_set", """{"seconds":180}""").contains("에 워치에서 울려요"))
+        assertTrue(Detail.from(root(0))!!.watch)
+        noWatchClock = true
+        for ((tool, input) in listOf("timer_set" to """{"seconds":180}""", "alarm_set" to """{"time":"07:30"}""")) {
+            val out = gate.execute(tool, input)
+            assertEquals(Gate.NO_WATCH_CLOCK, out)
+            assertEquals(false to "맥에 닿지 않고, 휴대폰에서도 하지 못했어요. 워치 화면을 켜 둔 채 다시 말해 주세요.", offlineSaid(out))
+        }
+        assertEquals(1, cards.size)
     }
 
     @Test fun locationGivesTheModelOnlyTheArea() = runBlocking {

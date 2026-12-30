@@ -592,6 +592,8 @@ data class Detail(
     val photo: String = "", val confidence: String = "", val seconds: Long = 0, val by: String = "",
     /** 줄마다 아래에 그릴 막대의 길이 (0~100). 비면 막대가 없다. */
     val bars: List<Int> = emptyList(),
+    /** 워치의 시계에 맞춘 알람·타이머. 휴대폰의 시계를 여는 버튼을 그리지 않는다. */
+    val watch: Boolean = false,
 ) {
     companion object {
         fun from(props: JSONObject): Detail? {
@@ -603,6 +605,7 @@ data class Detail(
                 props.optString("photo"), props.optString("confidence").take(4), props.optLong("seconds", 0),
                 props.optString("by").takeIf { it in setOf("public", "car", "walk") } ?: "public",
                 props.optJSONArray("bars")?.let { a -> (0 until a.length()).map { a.optInt(it).coerceIn(0, 100) } }.orEmpty(),
+                props.optBoolean("watch"),
             )
         }
     }
@@ -691,7 +694,7 @@ private fun DetailFooter(d: Detail, undo: (() -> Unit)?, undone: Boolean, listen
             else if (d.kind == "weather") context.packageManager.getLaunchIntentForPackage(SAMSUNG_WEATHER)?.let { app ->
                 TextButton(onClick = { open(context, app) }) { Text("날씨 앱에서 보기  ›", fontWeight = FontWeight.SemiBold) }
             }
-            else if (!undone && d.kind !in setOf("date", "mac", "usage")) TextButton(onClick = {
+            else if (!undone && !d.watch && d.kind !in setOf("date", "mac", "usage")) TextButton(onClick = {
                 open(context, when (d.kind) {
                     "alarm" -> Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
                     "timer" -> Intent(android.provider.AlarmClock.ACTION_SHOW_TIMERS)

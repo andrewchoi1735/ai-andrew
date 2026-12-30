@@ -77,6 +77,8 @@ interface Phone {
     /** 휴대폰 시계 앱에 알람. [days]는 반복할 요일(비면 한 번). */
     suspend fun setAlarm(time: java.time.LocalTime, label: String, days: List<java.time.DayOfWeek>): Unit = throw UnsupportedOperationException()
     suspend fun setTimer(seconds: Int, label: String): Unit = throw UnsupportedOperationException()
+    /** 워치에서 시킨 차례인지. 이때 알람과 타이머는 워치의 시계에 맞추고, 못 맞추면 [NoWatchClock]. */
+    val onWatch: Boolean get() = false
     /** 대략적인 지금 위치. 못 찾으면 null. */
     suspend fun location(): Place? = throw UnsupportedOperationException()
     /** 장소 이름(강남역, 부산)의 좌표와 주소. 못 찾으면 null. */
@@ -684,12 +686,13 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
             val label = input.optString("label").trim()
             val days = input.optJSONArray("repeat")?.let { a -> (0 until a.length()).map { weekdays.getValue(a.getString(it)) } }.orEmpty().distinct().sorted()
             phone.setAlarm(time, label, days)
+            val at = if (phone.onWatch) "워치에서 " else ""
             val t = now()
             val ring = nextRing(t, time, days)
             val until = spanText(java.time.Duration.between(t, ring).seconds)
             val repeat = if (days.isEmpty()) "" else "매주 " + days.joinToString("·") { dayName(it) }
-            screen.card(surface("DetailCard", detail("alarm", label.ifEmpty { "알람" }, clock(ring), listOf("${dayText(ring.toLocalDate(), t.toLocalDate())} ${clock(ring)}에 울려요", "$until 뒤", repeat))))
-            JSONObject().put("summary", "알람을 맞췄어요: ${dayText(ring.toLocalDate(), t.toLocalDate())} ${clock(ring)}, 지금부터 $until 뒤." + if (repeat.isEmpty()) "" else " $repeat 반복.")
+            screen.card(surface("DetailCard", detail("alarm", label.ifEmpty { "알람" }, clock(ring), listOf("${dayText(ring.toLocalDate(), t.toLocalDate())} ${clock(ring)}에 ${at}울려요", "$until 뒤", repeat)) { put("watch", phone.onWatch) }))
+            JSONObject().put("summary", "${at}알람을 맞췄어요: ${dayText(ring.toLocalDate(), t.toLocalDate())} ${clock(ring)}, 지금부터 $until 뒤." + if (repeat.isEmpty()) "" else " $repeat 반복.")
                 .put("say", "카드로 보여 줬습니다. summary대로 해요체 한 문장으로 답하세요.").toString()
         },
     ),
@@ -709,13 +712,14 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
             val seconds = input.getInt("seconds")
             val label = input.optString("label").trim()
             phone.setTimer(seconds, label)
+            val at = if (phone.onWatch) "워치에서 " else ""
             val t = now()
             val ends = t.plusSeconds(seconds.toLong())
             val zone = ZoneId.systemDefault()
-            screen.card(surface("DetailCard", detail("timer", label.ifEmpty { "타이머" }, spanText(seconds.toLong()), listOf("${clock(ends)}에 울려요")) {
-                put("endsAt", ends.atZone(zone).toInstant().toEpochMilli()).put("seconds", seconds)
+            screen.card(surface("DetailCard", detail("timer", label.ifEmpty { "타이머" }, spanText(seconds.toLong()), listOf("${clock(ends)}에 ${at}울려요")) {
+                put("watch", phone.onWatch).put("endsAt", ends.atZone(zone).toInstant().toEpochMilli()).put("seconds", seconds)
             }))
-            JSONObject().put("summary", "타이머 ${spanText(seconds.toLong())}를 시작했어요. ${clock(ends)}에 울려요.")
+            JSONObject().put("summary", "타이머 ${spanText(seconds.toLong())}를 시작했어요. ${clock(ends)}에 ${at}울려요.")
                 .put("say", "카드로 보여 줬습니다. summary대로 해요체 한 문장으로 답하세요.").toString()
         },
     ),
@@ -1382,7 +1386,7 @@ fun offline(text: String, now: java.time.LocalTime): Pair<String, JSONObject>? {
 fun offlineSaid(result: String): Pair<Boolean, String> {
     val summary = runCatching { JSONObject(result).getString("summary") }.getOrNull()
     return if (summary != null) true to "맥에 닿지 않아 휴대폰에서 바로 했어요. $summary"
-    else false to "맥에 닿지 않고, 휴대폰에서도 하지 못했어요." + if (result == Gate.DENIED) " 권한을 허용한 뒤 다시 말해 주세요." else ""
+    else false to "맥에 닿지 않고, 휴대폰에서도 하지 못했어요." + if (result == Gate.DENIED) " 권한을 허용한 뒤 다시 말해 주세요." else if (result == Gate.NO_WATCH_CLOCK) " 워치 화면을 켜 둔 채 다시 말해 주세요." else ""
 }
 
 /** [답장] 버튼으로 보낸 결과([Gate]가 note_reply를 실행한 글)를 사용자에게 할 말로. 취소면 null (승인 카드에 이미 적혀 있다). */

@@ -22,6 +22,9 @@ class Tool(
 /** 사용자가 휴대폰 권한을 허용하지 않았다. */
 class Denied : Exception()
 
+/** 워치에서 말한 알람·타이머를 워치의 시계에 맞추지 못했다 (화면이 꺼졌거나 시계 앱이 받지 않는다). */
+class NoWatchClock : Exception()
+
 /** 승인 게이트. 도구 실행의 유일한 길이다 (루트 CLAUDE.md). */
 class Gate(
     tools: List<Tool>,
@@ -50,6 +53,8 @@ class Gate(
             tool.run(input)
         } catch (_: Denied) {
             DENIED
+        } catch (_: NoWatchClock) {
+            NO_WATCH_CLOCK
         } catch (e: CancellationException) {
             throw e // 멈추기. 삼키면 모델이 남은 도구를 마저 부른다
         } catch (e: Exception) {
@@ -60,5 +65,6 @@ class Gate(
 
     companion object {
         const val DENIED = "사용자가 휴대폰에서 접근을 허용하지 않았습니다."
+        const val NO_WATCH_CLOCK = "워치의 시계에 맞추지 못했습니다. 휴대폰에도 맞추지 않았습니다. 다시 시도하지 말고, 맞추지 못했으니 워치 화면을 켜 둔 채 다시 말해 달라고 해요체로 답하세요."
     }
 }
