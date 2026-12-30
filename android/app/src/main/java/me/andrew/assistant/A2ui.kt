@@ -109,7 +109,7 @@ data class Schedule(val title: String, val items: List<Slot>, val note: String =
 }
 
 /** 통화나 문자 한 줄. [warn]이면 붉게(부재중). [number]를 누르면 휴대폰의 전화·문자 앱이 열린다 (걸거나 보내지는 않는다). */
-data class Line(val time: String, val title: String, val sub: String, val number: String, val warn: Boolean, val link: String = "")
+data class Line(val time: String, val title: String, val sub: String, val number: String, val warn: Boolean, val link: String = "", /** 답장할 수 있는 알림의 id (note_reply). */ val reply: String = "")
 /** 앱이 만드는 목록 카드 (통화 기록, 문자, 알림, 연락처, 검색 결과). [kind]는 "calls", "messages", "notes", "contacts", "search". */
 data class Listing(val kind: String, val title: String, val lines: List<Line>) {
     companion object {
@@ -124,7 +124,8 @@ data class Listing(val kind: String, val title: String, val lines: List<Line>) {
                 val o = raw.optJSONObject(i) ?: return null to "items[$i]가 객체가 아닙니다"
                 Line(o.optString("time").take(12), o.optString("title").take(40).ifBlank { "(알 수 없음)" }, o.optString("sub").take(300), o.optString("number").take(20), o.optBoolean("warn"),
                     // 웹 주소만 연다 (intent: 같은 다른 길은 받지 않는다).
-                    o.optString("link").takeIf { it.startsWith("https://") || it.startsWith("http://") }.orEmpty())
+                    o.optString("link").takeIf { it.startsWith("https://") || it.startsWith("http://") }.orEmpty(),
+                    o.optString("reply").take(8))
             }
             return Listing(kind, title, lines) to null
         }
@@ -182,11 +183,11 @@ internal fun root(surface: JSONObject): JSONObject? = surface.optJSONObject("cre
 
 /** A2UI 메시지 하나를 그린다. 모르는 카드나 형식이 틀린 카드는 글 한 줄로 대신한다. [undo]가 있으면 되돌리기 버튼을 단다. */
 @Composable
-fun SurfaceView(surface: JSONObject, undo: (() -> Unit)? = null, undone: Boolean = false, listen: (() -> Unit)? = null) {
+fun SurfaceView(surface: JSONObject, undo: (() -> Unit)? = null, undone: Boolean = false, listen: (() -> Unit)? = null, reply: ((String) -> Unit)? = null) {
     val r = root(surface)
     val drawn = when (r?.optString("component")) {
         "ScheduleCard" -> Schedule.from(r).first?.also { ScheduleCard(it, undo, undone, listen) }
-        "ListCard" -> Listing.from(r).first?.also { ListCard(it, listen) }
+        "ListCard" -> Listing.from(r).first?.also { ListCard(it, listen, reply) }
         "HealthCard" -> healthDays(r)?.also { HealthCard(r.optString("title"), r.optString("note"), it, listen) }
         "DetailCard" -> Detail.from(r)?.also { DetailCard(it, undo, undone, listen) }
         "TranslateCard" -> Translation.from(r)?.also { TranslateCard(it, listen) }
@@ -383,9 +384,9 @@ private fun SlotRow(slot: Slot, undone: Boolean, onOpen: () -> Unit) {
     }
 }
 
-/** 연락처, 통화 기록, 문자 목록. 줄마다 [전화] [문자] [카톡] 버튼이 있다. */
+/** 연락처, 통화 기록, 문자 목록. 줄마다 [전화] [문자] [카톡] 버튼이 있다. 답장할 수 있는 알림에는 [답장] ([reply]가 알림의 id를 받는다). */
 @Composable
-private fun ListCard(l: Listing, listen: (() -> Unit)?) {
+private fun ListCard(l: Listing, listen: (() -> Unit)?, reply: ((String) -> Unit)?) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     Column(Modifier.card()) {
@@ -405,6 +406,8 @@ private fun ListCard(l: Listing, listen: (() -> Unit)?) {
                         overflow = TextOverflow.Ellipsis,
                         
                     )
+                    // 고르기만 한다. 보내는 것은 할 말을 적고 승인 카드를 민 뒤다.
+                    if (reply != null && line.reply.isNotEmpty()) Row(Modifier.padding(top = 8.dp)) { Action("답장", colors.primary) { reply(line.reply) } }
                     // 사용자가 직접 누르는 버튼이다. 모델의 도구가 아니므로 승인 카드를 거치지 않는다 (연락처 앱에서 누르는 것과 같다).
                     if (line.number.isNotEmpty() || line.link.isNotEmpty()) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (line.link.isNotEmpty()) Action("열기", colors.primary) { open(context, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(line.link))) }

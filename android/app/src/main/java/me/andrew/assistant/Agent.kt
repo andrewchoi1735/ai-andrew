@@ -63,6 +63,10 @@ val PHOTO_FORMAT: JSONObject = JSONObject().put("type", "json_schema").put("json
   "allDay":{"type":"boolean"}}}]}
 """)))
 
+/** "오늘 며칠이야?". 모델이 절반 넘게 "금요일이에요"라고 요일만 답했다. 시스템 프롬프트에 적어도 그대로여서 이 말에만 안내를 붙인다. */
+internal val TODAY = Regex("오늘이? ?(며칠|몇 ?일)(?=이|인|야|\\?|$)")
+private const val DATE_RULE = " (몇 월 며칠 무슨 요일인지 말한다)"
+
 /** 사용자가 연 페이지를 읽고 다시 묻는 말의 앞부분. */
 const val PAGE_ASK = "페이지에서 확인해 줘: "
 
@@ -278,7 +282,7 @@ class Agent(
         /** 모델이 쓰는 중인 글 (받을 때마다 지금까지의 전부). 다 받으면 [say]가 같은 글로 끝을 알린다. */
         grow: (String) -> Unit = {},
     ) {
-        val words = "[지금: ${now.format(nowFormat)}]\n$text" + if (shared != null) "\n\n[공유받은 글]\n$shared\n[글 끝]\n$SHARED_RULE" else ""
+        val words = "[지금: ${now.format(nowFormat)}]\n$text" + (if (TODAY in text) DATE_RULE else "") + if (shared != null) "\n\n[공유받은 글]\n$shared\n[글 끝]\n$SHARED_RULE" else ""
         gate.turn(outside = shared != null)
         // 차례 안에서는 시작할 때의 기억으로 묻는다. 기억을 바꾸면 맥이 기록을 다시 읽어 그 답이 32~38초 걸렸다 ("기억해 줘"). 새 기억은 다음 차례부터 ([stale]).
         val head = system()

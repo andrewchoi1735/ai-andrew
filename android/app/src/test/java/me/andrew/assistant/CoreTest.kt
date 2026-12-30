@@ -1368,8 +1368,9 @@ class AgenticTest {
             override fun chat(id: String) = up.find { it.id.isNotEmpty() && it.id == id }
             override suspend fun reply(id: String, text: String) = heard.also { sent += "$id $text" }
         }
+        val cards = mutableListOf<JSONObject>()
         val screen = object : Screen {
-            override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) {}
+            override fun card(surface: JSONObject, undo: (suspend () -> Unit)?) { cards += surface }
             override fun notice(text: String, undo: (suspend () -> Unit)?) {}
         }
         val asked = mutableListOf<Approval>()
@@ -1377,21 +1378,36 @@ class AgenticTest {
         val gate = Gate(tools(phone, screen) { at }) { t, i -> asked += approval(t.name, i, phone); ok }
         val seen = JSONObject(gate.execute("notifications_read", "{}")).getJSONArray("notifications")
         assertEquals(listOf("a1", "b2", ""), (0 until 3).map { seen.getJSONObject(it).optString("id") })
+        // 카드의 [답장] 버튼도 답장할 수 있는 대화에만 있다
+        assertEquals(listOf("a1", "b2", ""), Listing.from(root(cards.last())!!).first!!.lines.map { it.reply })
 
         for (bad in listOf("""{"id":"","text":"응"}""", """{"id":"zz","text":"응"}""", """{"text":"응"}""", """{"id":"b2","text":" "}""")) assertTrue(gate.execute("note_reply", bad).contains("잘못"))
         assertTrue(asked.isEmpty())
-        assertTrue(gate.execute("note_reply", """{"id":"b2","text":"가는 중"}""").contains("취소"))
+        val no = gate.execute("note_reply", """{"id":"b2","text":"가는 중"}""")
+        assertTrue(no.contains("취소"))
+        assertNull(replied(no, "민수")) // 취소는 승인 카드가 이미 말했다
         assertTrue(sent.isEmpty())
         ok = true
         assertTrue(gate.execute("note_reply", """{"id":"a1","text":" 7시에 가요 "}""").startsWith("가족 단체방(모두가 봄) 대화로 보냈습니다"))
         assertEquals(listOf("a1 7시에 가요"), sent)
+        assertEquals(true to "민수 대화로 보냈어요.", replied(gate.execute("note_reply", """{"id":"b2","text":"응"}"""), "민수"))
+        asked.removeAt(asked.lastIndex)
         assertEquals(listOf("민수에게 답장할까요?", "가족 단체방에 답장할까요?"), asked.map { it.question })
         assertEquals("7시에 가요", asked[1].text)
         assertTrue("모두" in asked[1].sub)
         heard = false
-        assertTrue(gate.execute("note_reply", """{"id":"b2","text":"응"}""").contains("확인하지 못했"))
+        val unsure = gate.execute("note_reply", """{"id":"b2","text":"응"}""")
+        assertTrue(unsure.contains("확인하지 못했"))
+        assertTrue(replied(unsure, "민수").let { it!!.first == false && "확인해 주세요" in it.second })
         up.clear()
+        assertTrue(replied(gate.execute("note_reply", """{"id":"b2","text":"응"}"""), "민수")!!.second.startsWith("보내지 못했어요"))
         assertEquals("사라진 알림", approval("note_reply", JSONObject("""{"id":"b2","text":"응"}"""), phone).who)
+    }
+
+    /** 날짜를 묻는 말에만 안내를 붙인다. 날짜를 세는 말에는 붙이지 않는다. */
+    @Test fun onlyTodaysDateGetsTheHint() {
+        for (q in listOf("오늘 며칠이야?", "오늘이 며칠이지", "오늘 몇일이야", "오늘 며칠?", "오늘 며칠인지 알려 줘")) assertTrue(q, TODAY in q)
+        for (q in listOf("오늘부터 며칠 남았어?", "오늘 며칠째야?", "오늘 일정 알려 줘", "내일 며칠이야?")) assertFalse(q, TODAY in q)
     }
 
     /** "[알림 접근 켜기]를 눌러 주세요"라는 글이 남는 대화를 다시 열어도 그 버튼이 있다. 되돌리기는 살아나지 않는다. */

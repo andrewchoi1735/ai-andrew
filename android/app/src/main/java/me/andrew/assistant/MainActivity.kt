@@ -103,6 +103,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -508,6 +510,8 @@ class MainActivity : ComponentActivity() {
         var setting by remember { mutableStateOf(false) }
         /** 다른 앱에서 공유받은 글. 입력창 위에 보이고 다음 말과 함께 보낸다. */
         var clip by remember { mutableStateOf<String?>(null) }
+        /** 알림 카드의 [답장]으로 고른 대화. 다음에 적거나 말한 글을 모델 없이 그대로 보낸다 (승인 카드를 민 뒤에). */
+        var replyTo by remember { mutableStateOf<Note?>(null) }
         /** 앱 안에서 연 웹 페이지 (물을 말, 주소). */
         var page by remember { mutableStateOf<Pair<String, String>?>(null) }
         /** 사용 예시 화면(이렇게 써 보세요)을 보는 중. */
@@ -566,6 +570,7 @@ class MainActivity : ComponentActivity() {
             firstNew = nextId
             played.clear()
             Assistant.resume(s?.history)
+            replyTo = null
             file = f ?: fresh()
             browsing = false
         }
@@ -594,6 +599,7 @@ class MainActivity : ComponentActivity() {
             input = ""
             photo = null
             clip = null
+            replyTo = null // 추천 버튼 같은 다른 말을 눌렀다: 그 말이 답장으로 나가지 않게
             add { Item.Said(it, mine = true, text = text + if (shared != null) "$SHARED_MARK${shared.replace(Regex("\\s+"), " ").let { if (it.length > 40) it.take(40) + "…" else it }}" else "", photo = picture?.path) }
             status = ""
             steps = emptyList()
@@ -691,6 +697,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        /** [답장]으로 고른 대화에 [said]를 그대로 보낸다. 모델은 거치지 않고, 게이트와 승인 카드는 똑같이 거친다. */
+        fun answer(to: Note, said: String) {
+            if (said.isBlank() || status != null) return
+            if (said.length > 500) { add { Item.Notice(it, "답장은 500자까지 보낼 수 있어요.") }; return }
+            input = ""
+            replyTo = null
+            tts?.stop()
+            add { Item.Said(it, mine = true, text = "답장(${to.room}): $said") }
+            status = "note_reply"
+            steps = emptyList()
+            val chat = file
+            job = scope.launch {
+                try {
+                    val result = Assistant.turns.withLock { agent.gate.execute("note_reply", JSONObject().put("id", to.id).put("text", said).toString()) }
+                    replied(result, to.room)?.let { (ok, words) -> add { Item.Notice(it, words, ok = ok) } }
+                } finally {
+                    if (job == coroutineContext[Job]) { status = null; job = null }
+                    if (file == chat) save()
+                }
+            }
+        }
+        /** 입력창과 마이크의 말. [답장]을 고른 뒤면 그 대화로 보낸다. */
+        fun say(said: String) { replyTo?.let { answer(it, said) } ?: send(said) }
         /** 기다리기를 멈춘다. 맥과의 연결도 바로 끊어 다음 말이 기다리지 않는다 ([cuttable]). */
         fun stop() {
             job?.cancel()
@@ -700,7 +729,7 @@ class MainActivity : ComponentActivity() {
             save()
         }
         SideEffect {
-            heard = ::send
+            heard = ::say
             got = { uri ->
                 scope.launch {
                     photo = withContext(Dispatchers.IO) { shrink(uri) }
@@ -713,6 +742,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(given) {
             val from = given ?: return@LaunchedEffect
             given = null
+            replyTo = null
             browsing = false; setting = false; guiding = false; page = null
             @Suppress("DEPRECATION") // 새 getParcelableExtra(…, Class)와 같은 값
             val uri = from.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
@@ -929,6 +959,13 @@ class MainActivity : ComponentActivity() {
                                 item.surface,
                                 undone = item.undone,
                                 listen = { hear(item.surface) },
+                                reply = { id ->
+                                    if (status == null) {
+                                        photo = null; clip = null
+                                        replyTo = phone.chat(id)
+                                        if (replyTo == null) add { Item.Notice(it, "그 알림이 사라져서 여기서는 답장할 수 없어요. 그 앱에서 보내 주세요.") }
+                                    }
+                                },
                                 undo = item.undo?.let { undo ->
                                     {
                                         scope.launch {
@@ -959,15 +996,17 @@ class MainActivity : ComponentActivity() {
             }
             // 웹 화면에서는 입력창 자리에 [읽고 다시 답하기]가 있다
             if (web == null) clip?.let { Clip(it, onDrop = { clip = null }, ask = ::send) }
+            if (web == null) replyTo?.let { ReplyTo(it) { replyTo = null } }
             if (web == null) InputBar(
+                replying = replyTo?.id,
                 value = input,
                 onValue = { input = it },
                 busy = status != null,
                 photo = photo,
                 onDropPhoto = { photo = null },
-                onShoot = { autoAsk = null; shoot() },
-                onPick = { autoAsk = null; pickPhoto() },
-                onSend = { send(input.trim()) },
+                onShoot = { autoAsk = null; replyTo = null; shoot() },
+                onPick = { autoAsk = null; replyTo = null; pickPhoto() },
+                onSend = { say(input.trim()) },
                 onStop = ::stop,
                 onMic = { if (!listen()) add { Item.Notice(it, "이 휴대폰에서는 음성 인식을 쓸 수 없어요.") } },
             )
@@ -1370,10 +1409,20 @@ private fun Clip(text: String, onDrop: () -> Unit, ask: (String) -> Unit) = Colu
     }
 }
 
+/** 입력창 위의 답장할 대화. 받는 곳은 모델이 아니라 누른 알림에서 온다. */
+@Composable
+private fun ReplyTo(to: Note, onDrop: () -> Unit) = Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+        Hud("답장 · ${to.app}")
+        Text(to.place(), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+    TextButton(onClick = onDrop) { Text("그만두기", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
 /** 알약 모양 입력창. 왼쪽은 사진 붙이기, 오른쪽은 비어 있으면 마이크, 글이나 사진이 있으면 보내기. */
 @Composable
 private fun InputBar(
-    value: String, onValue: (String) -> Unit, busy: Boolean,
+    replying: String?, value: String, onValue: (String) -> Unit, busy: Boolean,
     photo: File?, onDropPhoto: () -> Unit, onShoot: () -> Unit, onPick: () -> Unit,
     onSend: () -> Unit, onMic: () -> Unit, onStop: () -> Unit,
 ) {
@@ -1415,9 +1464,12 @@ private fun InputBar(
         val typedNow by rememberUpdatedState(onValue)
         LaunchedEffect(value) { if (field.text.toString() != value) field.setTextAndPlaceCursorAtEnd(value) }
         LaunchedEffect(field) { snapshotFlow { field.text.toString() }.collect { typedNow(it) } }
+        // [답장]을 누르면 바로 적을 수 있게 키보드를 띄운다
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(replying) { if (replying != null) focus.requestFocus() }
         BasicTextField(
             field,
-            Modifier.weight(1f),
+            Modifier.weight(1f).focusRequester(focus),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
             cursorBrush = SolidColor(Mint),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -1425,7 +1477,7 @@ private fun InputBar(
             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
             decorator = { inner ->
                 Box {
-                    if (field.text.isEmpty()) Text(if (photo != null) "사진에 대해 물어보세요" else "무엇이든 말해 보세요", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                    if (field.text.isEmpty()) Text(if (photo != null) "사진에 대해 물어보세요" else if (replying != null) "보낼 말을 그대로 적어 주세요" else "무엇이든 말해 보세요", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                     inner()
                 }
             },

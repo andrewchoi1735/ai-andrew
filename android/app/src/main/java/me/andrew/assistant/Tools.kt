@@ -301,7 +301,7 @@ fun masked(body: String): String = if (otpWords.containsMatchIn(body)) body.repl
 const val NOTE_ACCESS = "알림 접근 켜기"
 
 /** 답장이 가는 곳. 단체방에서 말한 사람에게만 가는 줄 알지 않게 모델에 알린다. */
-private fun Note.place() = if (group) "$room 단체방(모두가 봄)" else room
+fun Note.place() = if (group) "$room 단체방(모두가 봄)" else room
 
 /** 사용 정보 접근 화면을 여는 버튼 ([NOTE_ACCESS]와 같다). */
 const val USE_ACCESS = "사용 정보 접근 켜기"
@@ -914,7 +914,7 @@ fun tools(phone: Phone, screen: Screen, memory: Memory = Memory(null), now: () -
             // 많으면 최근 것만: 맥이 읽는 시간이 글 길이만큼 늘어난다
             val some = notes.take(15)
             screen.card(listCard("notes", if (app.isEmpty()) "쌓인 알림" else "${notes[0].app} 알림", some.map {
-                JSONObject().put("time", stamp(it.at, t)).put("title", "${it.app} · ${masked(it.title)}".removeSuffix(" · ")).put("sub", masked(it.text).take(300))
+                JSONObject().put("time", stamp(it.at, t)).put("title", "${it.app} · ${masked(it.title)}".removeSuffix(" · ")).put("sub", masked(it.text).take(300)).put("reply", it.id)
             }))
             JSONObject()
                 .put("shown", "목록을 카드로 보여 줬습니다. 목록을 되풀이하지 말고 누가 무슨 말을 했는지, 답하거나 챙길 것이 있는지만 해요체 두세 문장으로 말하세요. 광고는 말하지 않습니다.")
@@ -1383,6 +1383,14 @@ fun offlineSaid(result: String): Pair<Boolean, String> {
     val summary = runCatching { JSONObject(result).getString("summary") }.getOrNull()
     return if (summary != null) true to "맥에 닿지 않아 휴대폰에서 바로 했어요. $summary"
     else false to "맥에 닿지 않고, 휴대폰에서도 하지 못했어요." + if (result == Gate.DENIED) " 권한을 허용한 뒤 다시 말해 주세요." else ""
+}
+
+/** [답장] 버튼으로 보낸 결과([Gate]가 note_reply를 실행한 글)를 사용자에게 할 말로. 취소면 null (승인 카드에 이미 적혀 있다). */
+fun replied(result: String, to: String): Pair<Boolean, String>? = when {
+    "승인 카드에서 취소" in result -> null
+    "대화로 보냈습니다" in result -> true to "$to 대화로 보냈어요."
+    "확인하지 못했습니다" in result -> false to "앱에 넘겼지만 보내졌는지 확인하지 못했어요. 그 앱에서 확인해 주세요."
+    else -> false to "보내지 못했어요. 그 사이 알림이 사라졌을 수 있어요. 그 앱에서 직접 보내 주세요."
 }
 
 /**
